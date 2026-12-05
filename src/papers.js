@@ -10,6 +10,7 @@ const {summaryExport}=require('./paper-figures');
 const mountArxiv=require('./arxiv-view');
 const {CATEGORIES}=require('./paper-categories');
 const mountRecommendations=require('./recommendations-view');
+const {PRESETS,VERSION_LABELS,buildAgentPrompt,sendToClaudian,copyTextToClipboard}=require('./paper-agent-bridge');
 const TYPE='zhixing-papers';
 const el=(p,t,cls,text)=>p.createEl(t,{cls,text});
 function btn(p,text,cls,fn,ico){const b=el(p,'button','zd-btn '+(cls||''));b.type='button';if(ico){const s=el(b,'span','zd-icon');setIcon(s,ico);}el(b,'span','',text);b.onclick=async()=>{if(b.disabled)return;try{await fn();}catch(e){new Notice(e.message||'操作未完成');}};return b;}
@@ -67,11 +68,69 @@ module.exports=function installPapers(plugin){
   async generatePdf(paper,force=false){await this.run('正在生成保留版式的 PDF…',()=>svc.layout.generate(paper.id,text=>{if(!this.closed){this.statusText=text;this.statusNode.textContent=text;}},{force}));}
 
   async goPage(n){if(!Number.isInteger(n)||n<1||n>this.paper.pages.length)return;this.page=n;this.pdfReader?.go(n);}
-  showSelectionTools(rect,paper){this.root.querySelector('.zd-selection-tools')?.remove();if(!rect||this.busy)return;const bar=el(this.root,'div','zd-selection-tools');bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','选中文字操作');bar.onmousedown=e=>e.preventDefault();for(const [label,question]of [['解释','请直接解释选中的内容，说明关键概念。'],['翻译','请把选中的内容翻译成中文，直接给出译文。'],['提问',null]])this.action(bar,label,'zd-link',()=>{bar.remove();if(question)this.chatUI?.send(question);else this.chatUI?.focus();});const origin=this.root.getBoundingClientRect();bar.style.left=Math.max(12,Math.min(rect.left-origin.left,this.root.clientWidth-240))+'px';bar.style.top=Math.max(12,rect.top-origin.top-44)+'px';this.root.querySelector('.zd-paper-stage')?.addEventListener('scroll',()=>bar.remove(),{once:true});}
+  showSelectionTools(rect,paper){this.root.querySelector('.zd-selection-tools')?.remove();if(!rect||this.busy)return;const bar=el(this.root,'div','zd-selection-tools');bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','选中文字操作');bar.onmousedown=e=>e.preventDefault();for(const [label,question]of [['解释','请直接解释选中的内容，说明关键概念。'],['翻译','请把选中的内容翻译成中文，直接给出译文。'],['提问',null]])this.action(bar,label,'zd-link',()=>{bar.remove();if(question)this.chatUI?.send(question);else this.chatUI?.focus();});const agentBtn=this.action(bar,'交给 Agent','zd-link zd-selection-agent',()=>{bar.remove();this.openAgentHandoff(paper,this.selection?.paperId===paper.id?this.selection:null);});agentBtn.dataset.paperAgentTrigger='selection';const origin=this.root.getBoundingClientRect();const barWidth=bar.offsetWidth||320;bar.style.left=Math.max(12,Math.min(rect.left-origin.left,Math.max(12,this.root.clientWidth-barWidth-12)))+'px';bar.style.top=Math.max(12,rect.top-origin.top-44)+'px';this.root.querySelector('.zd-paper-stage')?.addEventListener('scroll',()=>bar.remove(),{once:true});}
+  openAgentHandoff(paper,explicitSelection){
+   const initialSelection=explicitSelection!==undefined?explicitSelection:(this.selection?.paperId===paper.id?this.selection:null);
+   const noteExists=!!app.vault.getAbstractFileByPath(`${c.ROOT}/${paper.id}/阅读笔记.md`);
+   let action=initialSelection?.text?'ask':'ingest',includeSelection=!!initialSelection?.text,sending=false;
+   const modal=new Modal(app);modal.modalEl.addClass('zd-daily-modal');modal.modalEl.addClass('zd-agent-modal');modal.titleEl.textContent='交给 Agent（Claudian）';
+   const ctx=el(modal.contentEl,'div','zd-agent-context');
+   el(ctx,'strong','',paper.summary?.titleZh||paper.title);
+   el(ctx,'p','zd-muted',`${VERSION_LABELS[this.mode]||'原文'} · 第 ${this.page} 页 / 共 ${paper.pages.length} 页`);
+   if(initialSelection?.text){
+    const toggle=el(ctx,'label','zd-agent-selection-toggle');const box=el(toggle,'input');box.type='checkbox';box.checked=true;box.onchange=()=>{includeSelection=box.checked;updatePreview();};el(toggle,'span','',`附带当前选中原文（第 ${initialSelection.page||this.page} 页）`);
+    el(ctx,'blockquote','zd-agent-quote',initialSelection.text);
+   }
+   const presets=el(modal.contentEl,'div','zd-agent-presets');presets.setAttribute('role','radiogroup');presets.setAttribute('aria-label','预设动作');
+   const presetButtons=new Map();
+   const questionWrap=el(modal.contentEl,'div','zd-agent-question-wrap');
+   el(questionWrap,'label','zd-muted','自由提问（输入一句话）');
+   const questionInput=el(questionWrap,'textarea','zd-agent-question');questionInput.rows=3;questionInput.maxLength=2000;questionInput.placeholder='例如：解释这段的核心公式推导，并说明与主流 VLA 方法的差异。';questionInput.setAttribute('aria-label','交给 Agent 的自由提问');
+   const previewDetails=el(modal.contentEl,'details','zd-agent-preview');el(previewDetails,'summary','','查看将发送的提示词');const previewPre=el(previewDetails,'pre','');
+   const statusEl=el(modal.contentEl,'p','zd-paper-modal-status');statusEl.setAttribute('role','alert');
+   const build=()=>buildAgentPrompt({paper,action,question:questionInput.value,mode:this.mode,page:this.page,selection:includeSelection?initialSelection:null,noteExists});
+   const updatePreview=()=>{
+    for(const [id,node]of presetButtons){const active=id===action;node.classList.toggle('is-active',active);node.setAttribute('aria-checked',String(active));}
+    questionWrap.hidden=action!=='ask';
+    statusEl.textContent='';
+    try{previewPre.textContent=build();}catch(e){previewPre.textContent=e.message;}
+   };
+   for(const preset of PRESETS){
+    const card=el(presets,'button','zd-agent-preset');card.type='button';card.setAttribute('role','radio');card.dataset.agentPreset=preset.id;
+    el(card,'strong','',preset.label);el(card,'span','',preset.description);
+    card.onclick=()=>{action=preset.id;updatePreview();if(action==='ask')questionInput.focus();};
+    presetButtons.set(preset.id,card);
+   }
+   questionInput.oninput=updatePreview;
+   const foot=el(modal.contentEl,'div','zd-agent-actions');
+   const copyBtn=btn(foot,'复制提示词','zd-link',async()=>{
+    try{const text=build();await copyTextToClipboard(text);new Notice('已复制提示词到剪贴板。');}catch(e){statusEl.textContent=e.message||'复制失败。';}
+   },'copy');
+   const submitBtn=btn(foot,'发送给 Claudian','mod-cta',async()=>{
+    if(sending)return;
+    let prompt;
+    try{prompt=build();}catch(e){statusEl.textContent=e.message;if(action==='ask')questionInput.focus();return;}
+    sending=true;submitBtn.disabled=true;copyBtn.disabled=true;
+    try{
+     await sendToClaudian(app,prompt,{notify:(msg,ms)=>new Notice(msg,ms)});
+     modal.close();
+    }catch(e){
+     statusEl.textContent=e.message||'发送失败。';
+    }finally{
+     sending=false;submitBtn.disabled=false;copyBtn.disabled=false;
+    }
+   },'send');
+   questionInput.onkeydown=e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey||!e.shiftKey)){e.preventDefault();submitBtn.click();}};
+   updatePreview();
+   modal.open();
+   if(action==='ask')questionInput.focus();
+   return modal;
+  }
   renderChat(grid,paper){
    const wrap=el(grid,'div','zd-paper-chat-wrap');const chat=el(wrap,'aside','zd-paper-chat zd-assistant-chat');
    this.chatResize=mountChatResize({grid,wrap,initial:plugin.data.paperChatWidth,onSave:width=>plugin.transact(d=>{d.paperChatWidth=width;}),onError:e=>new Notice('对话栏宽度未保存：'+e.message)});
    this.chatUI=mountPaperChat(chat,{svc,paper,selection:this.selection?.paperId===paper.id?this.selection:null,page:()=>this.page,
+    onHandOff:()=>this.openAgentHandoff(paper),
     onSelectionChange:value=>{this.selection=value?{...value,paperId:paper.id}:null;if(!value){this.root.querySelector('.zd-selection-tools')?.remove();const selected=this.root.ownerDocument.getSelection();if(selected&&this.root.querySelector('.zd-paper-stage')?.contains(selected.anchorNode))selected.removeAllRanges();}},
     onBusy:value=>{if(value)this.root.querySelector('.zd-selection-tools')?.remove();this.busy=value;this.chatStreaming=value;this.setControls();},
     preview:ids=>{const modal=new Modal(app);modal.titleEl.textContent='论文原文依据';this.references(modal.contentEl,ids,paper);modal.contentEl.querySelectorAll('details').forEach(d=>d.open=true);modal.open();},
