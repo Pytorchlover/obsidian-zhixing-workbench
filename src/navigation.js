@@ -7,7 +7,8 @@ const {
  searchProjects,
  formatRelativeTime,
  sanitizeNoteName,
- sanitizeSubfolder
+ sanitizeSubfolder,
+ resolveVaultFileHref
 }=require('./projects-core');
 const {ItemView,Modal,Notice,setIcon,moment}=require('obsidian');
 
@@ -801,13 +802,53 @@ module.exports=function installNavigation(plugin){
 
  const routeLink=event=>{
   if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
-  const a=event.target.closest?.('a.internal-link');if(!a)return;
-  const href=a.dataset.href||a.getAttribute('href');if(!href||href.includes('#'))return;
-  const source=app.workspace.getActiveFile()?.path||'知识库首页.md',f=app.metadataCache.getFirstLinkpathDest(href,source);
-  if(!f)return;
-  if(plugin.isDirectory(f.path)||f.path==='知识库首页.md'){
-   event.preventDefault();event.stopImmediatePropagation();
-   (f.path==='知识库首页.md'?plugin.openDesk():plugin.openDirectory(f.path)).catch(e=>new Notice(e.message));
+  const inClaudian=Boolean(event.target.closest?.('[data-type="claudian-view"], .claudian-messages'));
+  const a=event.target.closest?.('a');
+  if(a){
+   const href=a.dataset?.href||a.getAttribute('href')||'';
+   if(a.classList.contains('internal-link')){
+    if(!href||href.includes('#'))return;
+    const source=app.workspace.getActiveFile()?.path||'知识库首页.md';
+    const f=app.metadataCache.getFirstLinkpathDest(href,source);
+    if(!f)return;
+    if(plugin.isDirectory(f.path)||f.path==='知识库首页.md'){
+     event.preventDefault();event.stopImmediatePropagation();
+     (f.path==='知识库首页.md'?plugin.openDesk():plugin.openDirectory(f.path)).catch(e=>new Notice(e.message));
+     return;
+    }
+    if(inClaudian&&f.extension==='md'){
+     event.preventDefault();event.stopImmediatePropagation();
+     plugin.openNote(f.path).catch(e=>new Notice(e.message));
+     return;
+    }
+    return;
+   }
+   if(inClaudian&&/^file:\/\//i.test(href)){
+    const basePath=app.vault.adapter?.getBasePath?.()||'';
+    const resolved=resolveVaultFileHref(href,basePath);
+    if(resolved&&resolved.path.endsWith('.md')){
+     const f=app.vault.getAbstractFileByPath(resolved.path);
+     if(f){
+      event.preventDefault();event.stopImmediatePropagation();
+      plugin.openNote(f.path,resolved.line).catch(e=>new Notice(e.message));
+      return;
+     }
+    }
+   }
+   return;
+  }
+  if(inClaudian){
+   const code=event.target.closest?.('code');
+   if(code&&!code.closest('pre')){
+    const raw=(code.textContent||'').trim().replace(/^\.\//,'');
+    if(raw&&raw.endsWith('.md')&&!raw.includes('\n')){
+     const f=app.vault.getAbstractFileByPath(raw)||app.metadataCache.getFirstLinkpathDest(raw,'知识库首页.md');
+     if(f&&f.extension==='md'){
+      event.preventDefault();event.stopImmediatePropagation();
+      plugin.openNote(f.path).catch(e=>new Notice(e.message));
+     }
+    }
+   }
   }
  };
  document.addEventListener('click',routeLink,true);

@@ -8,7 +8,8 @@ const {
  collectRecentNotes,
  formatRelativeTime,
  sanitizeNoteName,
- sanitizeSubfolder
+ sanitizeSubfolder,
+ resolveVaultFileHref
 }=require('../src/projects-core');
 
 const mk=(path,mtime)=>{
@@ -112,6 +113,20 @@ assert.equal(sanitizeSubfolder(' /会议纪要/ '), '会议纪要');
 assert.equal(sanitizeSubfolder(''), '');
 assert.throws(()=>sanitizeSubfolder('../bad'));
 assert.throws(()=>sanitizeSubfolder('.hidden'));
+checks++;
+
+// 8. Claudian file:// href resolution inside vault
+const vaultBase='/tmp/mock-vault';
+assert.deepEqual(
+ resolveVaultFileHref('file:///tmp/mock-vault/wiki/Embodied-Platform/RoboData%20%E6%B5%81%E7%A8%8B.md',vaultBase),
+ {path:'wiki/Embodied-Platform/RoboData 流程.md',line:undefined}
+);
+assert.deepEqual(
+ resolveVaultFileHref('file:///tmp/mock-vault/projects/Demo/notes.md#L12-L20',vaultBase),
+ {path:'projects/Demo/notes.md',line:11}
+);
+assert.equal(resolveVaultFileHref('file:///etc/passwd',vaultBase),null);
+assert.equal(resolveVaultFileHref('https://example.com/a.md',vaultBase),null);
 checks++;
 
 console.log(`PASS: ${checks} project hub, recency sorting, penetrating search and unified recent notes checks`);

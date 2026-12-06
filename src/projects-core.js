@@ -248,6 +248,31 @@ function sanitizeSubfolder(raw){
  return parts.join('/');
 }
 
+function resolveVaultFileHref(href,vaultBasePath){
+ const raw=String(href||'').trim();
+ if(!raw||!vaultBasePath)return null;
+ const normBase=String(vaultBasePath).replace(/\\/g,'/').replace(/\/+$/,'');
+ if(!normBase)return null;
+ let pathPart=raw,line=undefined;
+ const hashIdx=raw.indexOf('#');
+ if(hashIdx>=0){
+  pathPart=raw.slice(0,hashIdx);
+  const frag=raw.slice(hashIdx+1);
+  const m=frag.match(/^L(\d+)(?:-L?\d+)?$/i);
+  if(m)line=Math.max(0,Number(m[1])-1);
+ }
+ if(/^file:\/\//i.test(pathPart)){
+  let decoded='';
+  try{decoded=decodeURIComponent(pathPart.replace(/^file:\/\//i,''));}catch{return null;}
+  if(/^\/[A-Za-z]:\//.test(decoded))decoded=decoded.slice(1);
+  decoded=decoded.replace(/\\/g,'/');
+  if(decoded===normBase||!decoded.startsWith(normBase+'/'))return null;
+  const rel=decoded.slice(normBase.length+1);
+  return rel?{path:rel,line}:null;
+ }
+ return null;
+}
+
 module.exports={
  PROJECT_LABELS,
  WIKI_LABELS,
@@ -260,5 +285,6 @@ module.exports={
  collectRecentNotes,
  formatRelativeTime,
  sanitizeNoteName,
- sanitizeSubfolder
+ sanitizeSubfolder,
+ resolveVaultFileHref
 };
