@@ -499,9 +499,13 @@ body[data-zd-theme="dark"] .zd,body[data-zd-theme="dark"] .zd-reading,body[data-
  color-scheme:var(--zd-theme-scheme);
  padding-top:0;
 }
-.zd-reading .markdown-source-view.mod-cm6 .cm-scroller{padding:28px 42px 70px!important;font-size:15px;line-height:1.9;color:var(--zd-theme-ink);background:var(--zd-theme-bg)}
-.zd-reading .markdown-source-view.mod-cm6 .cm-sizer,.zd-reading .markdown-source-view.mod-cm6 .cm-contentContainer,.zd-reading .markdown-source-view.mod-cm6 .cm-content{max-width:900px!important}
+.zd-reading .markdown-source-view.mod-cm6 .cm-scroller{padding:28px 42px 70px!important;font-size:15px;line-height:1.9;color:var(--zd-theme-ink);background:var(--zd-theme-bg);cursor:text}
+.zd-reading .markdown-source-view.mod-cm6 .cm-sizer,.zd-reading .markdown-source-view.mod-cm6 .cm-contentContainer,.zd-reading .markdown-source-view.mod-cm6 .cm-content{max-width:900px!important;cursor:text}
 .zd-reading .markdown-source-view.mod-cm6 .cm-sizer{width:100%;margin:0 auto}
+.zd-reading .markdown-source-view.mod-cm6 .cm-line,.zd-reading .markdown-source-view.mod-cm6 .cm-table-widget,.zd-reading .markdown-source-view.mod-cm6 .cm-callout{cursor:text}
+.zd-reading .markdown-source-view.mod-cm6 a,.zd-reading .markdown-source-view.mod-cm6 button,.zd-reading .markdown-source-view.mod-cm6 input[type=checkbox],.zd-reading .markdown-source-view.mod-cm6 .clickable-icon,.zd-reading .markdown-source-view.mod-cm6 .edit-block-button,.zd-reading .markdown-source-view.mod-cm6 .cm-fold-indicator,.zd-reading .markdown-source-view.mod-cm6 .collapse-indicator,.zd-reading .markdown-source-view.mod-cm6 .table-row-btn,.zd-reading .markdown-source-view.mod-cm6 .table-col-btn{cursor:pointer}
+.zd-reading .markdown-source-view.mod-cm6 .table-row-drag-handle,.zd-reading .markdown-source-view.mod-cm6 .table-col-drag-handle{cursor:grab}
+.zd-reading .zd-show-props .markdown-source-view.mod-cm6 .metadata-container{cursor:default}
 .zd-reading .markdown-source-view.mod-cm6 .inline-title{display:none!important}
 .zd-reading .markdown-source-view.mod-cm6 .metadata-container,.zd-reading .markdown-source-view.mod-cm6.show-properties .metadata-container{display:none!important}
 .zd-reading .zd-show-props .markdown-source-view.mod-cm6 .metadata-container{display:block!important;max-width:900px;margin:0 auto 22px;padding:14px 18px;border:1px solid var(--zd-theme-line);border-radius:10px;background:var(--zd-theme-panel);color:var(--zd-theme-ink)}
