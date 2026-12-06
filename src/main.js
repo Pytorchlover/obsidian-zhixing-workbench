@@ -3,10 +3,11 @@ const {renderNav}=require('./sidebar-nav');
 const {Plugin, ItemView, MarkdownRenderChild, Notice, FuzzySuggestModal, PluginSettingTab, Setting, setIcon, moment} = require('obsidian');
 const {TimerAlert}=require('./timer-alert');
 const {fastRead,withTimeout}=require('./fast-read');
+const {discoverProjects,collectRecentNotes,formatRelativeTime}=require('./projects-core');
 const VIEW = 'zhixing-research-desk';
 const DAILY = 'projects/个人工作台/日记';
 const HOME = '知识库首页.md';
-const defaults = () => ({durations:{focus:25,short:5,long:15},openOnStartup:true,timerSound:true,pendingTimerAlert:null,timer:{phase:'focus',state:'idle',remainingMs:1500000,totalMs:1500000,endsAt:null,id:null,label:''}});
+const defaults = () => ({durations:{focus:25,short:5,long:15},openOnStartup:true,timerSound:true,pendingTimerAlert:null,pinnedProjects:[],timer:{phase:'focus',state:'idle',remainingMs:1500000,totalMs:1500000,endsAt:null,id:null,label:''}});
 const today = () => moment().format('YYYY-MM-DD');
 const safeText = value => String(value || '').replace(/<!--[^]*?-->/g,'').replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g,'$2').replace(/\[\[([^\]]+)\]\]/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*`]/g,'');
 const el = (parent,tag,cls,text) => parent.createEl(tag,{cls,text});
@@ -48,7 +49,7 @@ class DeskBlock extends MarkdownRenderChild{
   onunload(){this.desk?.destroy();}
 }
 class Desk{
-  constructor(host,plugin){this.host=host;this.plugin=plugin;this.tab='today';this.disposed=false;this.requestId=0;}
+  constructor(host,plugin){this.host=host;this.plugin=plugin;this.tab='today';this.recentScope='all';this.disposed=false;this.requestId=0;}
   mount(){
     this.plugin.desks.add(this);this.host.addClass('zd-host');this.host.empty();this.root=el(this.host,'div','zd');
     const side=el(this.root,'aside','zd-side');const brand=el(side,'div','zd-brand');icon(brand,'sprout');el(brand,'span','','知行之间');
@@ -71,8 +72,11 @@ class Desk{
     form.addEventListener('submit',async event=>{event.preventDefault();if(this.addButton.disabled)return;this.addButton.disabled=true;this.formMessage.textContent='';this.formMessage.removeClass('zd-error');try{await this.plugin.addTask(this.input.value,this.due.value);this.input.value='';this.formMessage.textContent='已保存到今天的记录';this.selectTab(this.due.value&&this.due.value>today()?'all':'today');}catch(e){this.formMessage.textContent=e.message;this.formMessage.addClass('zd-error');}finally{this.addButton.disabled=false;}});
     this.makeTimer(work);
     const lower=el(main,'div','zd-lower');const projects=el(lower,'section','zd-panel zd-projects');const ph=el(projects,'div','zd-section-head');el(ph,'h2','','项目空间');button(ph,'查看全部','zd-link',()=>this.plugin.pickProjects(),'arrow-up-right');this.projects=el(projects,'div','zd-project-list');
-    const knowledge=el(lower,'section','zd-knowledge');const kh=el(knowledge,'div','zd-section-head');el(kh,'h2','','回到知识里');el(kh,'span','zd-muted','最近更新');this.notes=el(knowledge,'div','zd-note-list');
-    const links=el(knowledge,'div','zd-quick-links');for(const [label,path] of [['全库目录','wiki/index.md'],['学习路线','学习路线'],['使用说明','个人工作台使用指南']])button(links,label,'',()=>this.plugin.openNote(path),'arrow-up-right');
+    const knowledge=el(lower,'section','zd-knowledge');const kh=el(knowledge,'div','zd-section-head');el(kh,'h2','','最近更新');
+    const scopeTabs=el(kh,'div','zd-recent-tabs');scopeTabs.setAttribute('role','tablist');scopeTabs.setAttribute('aria-label','最近更新范围');this.recentTabBtns={};
+    for(const [id,label] of [['all','全部'],['project','项目'],['wiki','知识']]){const b=button(scopeTabs,label,'',()=>{this.recentScope=id;this.renderNotes();});b.setAttribute('role','tab');this.recentTabBtns[id]=b;}
+    this.notes=el(knowledge,'div','zd-note-list');
+    const links=el(knowledge,'div','zd-quick-links');for(const [label,path] of [['全库目录','wiki/index.md'],['项目空间','项目总览'],['学习路线','学习路线']])button(links,label,'',()=>this.plugin.openNote(path),'arrow-up-right');
     const hubRow=el(main,'div','zd-lower zd-hub-strip');
     const bmPanel=el(hubRow,'section','zd-panel zd-desk-bookmarks');
     const bmh=el(bmPanel,'div','zd-section-head');el(bmh,'h2','','常用直达与平台凭据');button(bmh,'管理全部','zd-link',()=>this.plugin.openBookmarks?.(),'arrow-up-right');
@@ -158,12 +162,47 @@ class Desk{
   }
   renderProjects(){
     this.projects.empty();const all=this.plugin.projectFiles();
-    for(const project of all.slice(0,3)){const b=button(this.projects,'','zd-project',()=>this.plugin.openNote(project.path));const code=el(b,'span','zd-project-icon');icon(code,project.path.includes('Ego')?'scan-eye':project.path.includes('OpenPI')?'brain-circuit':'bot');const desc=el(b,'span','zd-project-copy');el(desc,'strong','',project.title);el(desc,'span','',project.subtitle);icon(b,'arrow-right');}
-    if(!all.length)el(this.projects,'p','zd-muted','在项目目录创建 _context.md 后，会显示在这里。');
+    for(const project of all.slice(0,4)){
+      const b=button(this.projects,'','zd-project',()=>this.plugin.openProject?this.plugin.openProject(project.dir):this.plugin.openNote(project.path));
+      const code=el(b,'span','zd-project-icon');icon(code,project.dir.includes('Ego')||project.dir.includes('无界')?'scan-eye':project.dir.includes('OpenPI')?'brain-circuit':project.dir.includes('出书')?'book-open':'folder-kanban');
+      const desc=el(b,'span','zd-project-copy');
+      const titleRow=el(desc,'span','zd-project-title-row');
+      el(titleRow,'strong','',project.title);
+      if(project.pinned){const pin=el(titleRow,'span','zd-pin-tag');icon(pin,'pin');}
+      const latest=project.latestDoc;
+      const latestLabel=latest?`最近：${latest.basename==='_context'?'项目上下文':latest.basename}`:project.subtitle;
+      el(desc,'span','zd-project-sub',latestLabel);
+      const right=el(b,'span','zd-project-side-meta');
+      el(right,'span','zd-project-count',`${project.docCount} 篇`);
+      if(project.lastUpdated)el(right,'span','zd-project-time',formatRelativeTime(project.lastUpdated));
+      icon(b,'arrow-right');
+    }
+    if(!all.length)el(this.projects,'p','zd-muted','在 projects/ 下创建项目目录与笔记后，会显示在这里。');
   }
   renderNotes(){
-    this.notes.empty();const notes=this.plugin.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('wiki/')&&!['index','log','个人工作台使用指南'].includes(f.basename)&&!f.basename.endsWith('MOC')&&!/^\d{4}-\d{2}-\d{2}$/.test(f.basename)&&!['daily','moc','index','log'].includes(this.plugin.app.metadataCache.getFileCache(f)?.frontmatter?.type)).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,3);
-    for(const f of notes){const b=button(this.notes,'','zd-note',()=>this.plugin.openNote(f.path));el(b,'span','',f.basename);icon(b,'arrow-up-right');}
+    for(const [id,b] of Object.entries(this.recentTabBtns||{})){
+      b.classList.toggle('is-active',id===this.recentScope);
+      b.setAttribute('aria-selected',String(id===this.recentScope));
+    }
+    this.notes.empty();
+    const notes=collectRecentNotes(this.plugin.app.vault.getMarkdownFiles(),{
+      getFrontmatter:f=>this.plugin.app.metadataCache.getFileCache(f)?.frontmatter,
+      scope:this.recentScope,
+      limit:6
+    });
+    if(!notes.length){
+      el(this.notes,'p','zd-muted','当前分类下还没有最近更新的笔记。');
+      return;
+    }
+    for(const item of notes){
+      const b=button(this.notes,'','zd-note',()=>this.plugin.openNote(item.path));
+      const copy=el(b,'span','zd-note-copy');
+      const meta=el(copy,'span','zd-note-meta');
+      el(meta,'span','zd-note-badge '+(item.source==='project'?'is-project':'is-wiki'),item.badge);
+      if(item.mtime)el(meta,'span','zd-note-time',formatRelativeTime(item.mtime));
+      el(copy,'span','zd-note-title',item.title);
+      icon(b,'arrow-up-right');
+    }
   }
   makeTimer(work){
     const panel=el(work,'section','zd-focus');const top=el(panel,'div','zd-focus-head');el(top,'h2','','留一段专注');this.timerMode=el(top,'span','zd-mode');
@@ -205,7 +244,7 @@ class DeskSettings extends PluginSettingTab{
 module.exports=class ResearchDesk extends Plugin{
   async onload(){
     this.register(require('./theme').install());
-    const saved=await this.loadData();this.data=defaults();if(saved){this.data={...this.data,...saved,durations:{...this.data.durations,...saved.durations},timer:{...this.data.timer,...saved.timer}};}
+    const saved=await this.loadData();this.data=defaults();if(saved){this.data={...this.data,...saved,pinnedProjects:Array.isArray(saved.pinnedProjects)?saved.pinnedProjects:[],durations:{...this.data.durations,...saved.durations},timer:{...this.data.timer,...saved.timer}};}
     this.desks=new Set();this.queue=Promise.resolve();this.finishing=false;this.timerError='';this.nextRetry=0;this.dailyPromise=null;
     this.taskCache=new Map();this.navSeq=0;this.navQueue=Promise.resolve();
     this.timerAlert=new TimerAlert(this);
@@ -277,8 +316,21 @@ module.exports=class ResearchDesk extends Plugin{
     const leaf=this.app.workspace.getLeavesOfType('markdown').find(l=>l.view.file?.path===file.path)||this.app.workspace.getLeaf('tab');await leaf.openFile(file,{active:true,...(line===undefined?{}:{eState:{line}})});if(line===undefined&&file.extension==='md')await leaf.setViewState({type:'markdown',state:{...leaf.view.getState(),mode:'preview'}});await this.app.workspace.revealLeaf(leaf);this.app.workspace.setActiveLeaf(leaf,{focus:true});this.decorateNotes();
   }
   projectFiles(){
-    const names={'Ego项目':['Ego 数据采集','多相机 · 同步与质量控制'],'OpenPI-Training-Deployment':['OpenPI 训练与部署','策略训练 · 真机验证'],'WujiArm-VR-Teleoperation':['WujiArm VR 遥操作','Quest 3 · 双臂控制'],'OpenArm-ROS2-Control':['OpenArm / ROS2 控制','机器人工程 · 控制'],'OpenArm-VLA-Data-Collection':['OpenArm VLA 数据采集','采集系统 · 数据组织'],'AI-Knowledge-Base':['AI + Obsidian 知识库','知识积累 · 工作流']};
-    return this.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('projects/')&&f.basename==='_context'&&f.path!== 'projects/个人工作台/_context.md').map(f=>{const dir=f.path.split('/')[1],pair=names[dir]||[dir,'项目上下文'];return{path:f.path,title:pair[0],subtitle:pair[1]};}).sort((a,b)=>{const ids=Object.keys(names);const score=x=>{const n=ids.indexOf(x.path.split('/')[1]);return n<0?999:n;};return score(a)-score(b);});
+    return discoverProjects(this.app.vault.getMarkdownFiles(),{pinned:this.data?.pinnedProjects||[]});
+  }
+  async togglePinProject(dir){
+    if(!dir)return false;
+    let nextPinned=false;
+    await this.transact(d=>{
+      const list=Array.isArray(d.pinnedProjects)?[...d.pinnedProjects]:[];
+      const idx=list.indexOf(dir);
+      if(idx>=0){list.splice(idx,1);nextPinned=false;}
+      else{list.unshift(dir);nextPinned=true;}
+      d.pinnedProjects=list;
+    });
+    for(const desk of this.desks)desk.renderProjects();
+    this.refreshDirectories?.();
+    return nextPinned;
   }
   pickProjects(){return this.openDirectory('项目总览');}
   getWorkbenchLeaf(targetType){
