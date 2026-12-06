@@ -2,10 +2,11 @@
 const {renderNav}=require('./sidebar-nav');
 const {ItemView,Modal,Notice,Setting,setIcon,moment,requestUrl}=require('obsidian');
 const core=require('./daily-core');
+const {fastRead}=require('./fast-read');
 const TYPE='zhixing-daily',FOLDER='projects/个人工作台/日记';
 const el=(p,t,c,text)=>p.createEl(t,{cls:c,text});
 function button(p,text,cls,fn,icon){const b=el(p,'button','zd-btn '+(cls||''));b.type='button';if(icon){const s=el(b,'span','zd-icon');setIcon(s,icon);}el(b,'span','',text);b.onclick=async()=>{if(b.disabled)return;try{await fn();}catch(e){new Notice(e.message||'操作未完成');}};return b;}
-function sidebar(root,plugin){const side=el(root,'aside','zd-side');const brand=el(side,'div','zd-brand');const s=el(brand,'span','zd-icon');setIcon(s,'sprout');el(brand,'span','','知行之间');const nav=el(side,'nav','zd-nav');nav.setAttribute('aria-label','个人空间导航');renderNav(nav,plugin,button,{active:'daily'});el(side,'p','zd-side-label','研究领域');for(const [title,path]of [['VLA 与具身模型','VLA MOC'],['世界模型','世界模型 MOC'],['数据采集','数据采集 MOC'],['机器人工程','机器人工程 MOC'],['Agent 与工具','Agent 学习 MOC']])button(side,title,'zd-topic',()=>plugin.openDirectory(path),'circle-small');}
+function sidebar(root,plugin){const side=el(root,'aside','zd-side');const brand=el(side,'div','zd-brand');const s=el(brand,'span','zd-icon');setIcon(s,'sprout');el(brand,'span','','知行之间');const nav=el(side,'nav','zd-nav');nav.setAttribute('aria-label','个人空间导航');renderNav(nav,plugin,button,{active:'daily'});el(side,'p','zd-side-label','研究领域');for(const [title,path]of [['VLA 与具身模型','VLA MOC'],['世界模型','世界模型 MOC'],['数据采集','数据采集 MOC'],['机器人工程','机器人工程 MOC'],['Agent 与工具','Agent 学习 MOC']])button(side,title,'zd-topic',()=>plugin.openDirectory(path),'circle-small');require('./theme').slot(side);}
 module.exports=function installDaily(plugin){
  const app=plugin.app;let store;
  try{store=new core.LocalStore(app.vault.adapter.basePath,require('electron').remote?.safeStorage);}catch(e){plugin.dailyStorageError=e.message;}
@@ -31,9 +32,9 @@ module.exports=function installDaily(plugin){
  class DailyView extends ItemView{
   constructor(leaf){super(leaf);this.day=moment().format('YYYY-MM-DD');this.busy=false;this.closed=false;this.revision=0;}
   getViewType(){return TYPE;}getDisplayText(){return '每日记录 · '+this.day;}getIcon(){return 'calendar-days';}getState(){return{day:this.day};}
-  async setState(state){const day=state?.day||moment().format('YYYY-MM-DD');if(!core.validDay(day))throw new Error('请选择有效日期。');if(this.busy&&day!==this.day)return;if(this.root&&day===this.day)return;this.day=day;await this.render();}
-  async onOpen(){this.closed=false;this.contentEl.addClass('zd-view');await this.render();}
-  async onClose(){this.closed=true;this.revision++;this.contentEl.removeClass('zd-view');}
+  async setState(state){this.pendingInit=false;const day=state?.day||moment().format('YYYY-MM-DD');if(!core.validDay(day))throw new Error('请选择有效日期。');if(this.busy&&day!==this.day)return;if(this.root&&day===this.day)return;this.day=day;void this.render();}
+  async onOpen(){this.closed=false;this.contentEl.addClass('zd-view');this.pendingInit=true;queueMicrotask(()=>{if(!this.closed&&this.pendingInit){this.pendingInit=false;void this.render();}});}
+  async onClose(){this.closed=true;this.pendingInit=false;this.revision++;this.contentEl.removeClass('zd-view');}
   persist(){try{needStore().setDraft(this.day,this.draft);this.draftStatus.textContent='草稿已保存';this.localError='';return true;}catch(e){this.localError=e.message;this.draftStatus.textContent='草稿未保存';this.message.textContent=e.message;return false;}}
   currentResult(){return !!this.draft.result&&this.draft.sourceRaw===this.draft.raw&&this.draft.sourceKind===this.draft.kind;}
   async render(){
@@ -74,10 +75,19 @@ module.exports=function installDaily(plugin){
    catch(e){this.message.textContent='未能保存到笔记，草稿已保留。'+(e.message||'请重试。');}
    finally{this.setBusy(false);}
   }
-  async loadRecords(){if(!this.records)return;const day=this.day,revision=this.revision,file=app.vault.getAbstractFileByPath(`${FOLDER}/${day}.md`);let content=file?await app.vault.read(file):'';if(this.closed||revision!==this.revision)return;this.records.empty();const entries=[...content.matchAll(/<!-- zhixing-entry:([a-f0-9-]+) -->\n### ([^\n]+)\n([^\n]*)/g)].reverse();if(!entries.length){el(this.records,'p','zd-muted',content?'当天笔记已存在，可点击「查看原笔记」阅读完整内容。':'从一段随手记录开始，原文与整理结果会一起留下。');return;}for(const entry of entries){const row=el(this.records,'div','zd-daily-entry');const i=entry[2].indexOf(' · ');el(row,'time','',entry[2].slice(0,i));const copy=el(row,'div');button(copy,entry[2].slice(i+3).replace(/\\([\\`*_{}\[\]<>#!|])/g,'$1'),'zd-daily-entry-title',()=>this.openSource(content.slice(0,entry.index).split('\n').length));el(copy,'p','zd-muted',entry[3]);}}
+  async loadRecords(){if(!this.records)return;const day=this.day,revision=this.revision,file=app.vault.getAbstractFileByPath(`${FOLDER}/${day}.md`);let content='';try{content=file?await fastRead(app.vault,file,{timeoutMs:3000}):'';}catch(e){if(this.closed||revision!==this.revision)return;this.records.empty();el(this.records,'p','zd-error','读取当天记录失败：'+(e?.message||'未知错误'));button(this.records,'重新读取','zd-link',()=>this.loadRecords(),'refresh-cw');return;}if(this.closed||revision!==this.revision)return;this.records.empty();const entries=[...content.matchAll(/<!-- zhixing-entry:([a-f0-9-]+) -->\n### ([^\n]+)\n([^\n]*)/g)].reverse();if(!entries.length){el(this.records,'p','zd-muted',content?'当天笔记已存在，可点击「查看原笔记」阅读完整内容。':'从一段随手记录开始，原文与整理结果会一起留下。');return;}for(const entry of entries){const row=el(this.records,'div','zd-daily-entry');const i=entry[2].indexOf(' · ');el(row,'time','',entry[2].slice(0,i));const copy=el(row,'div');button(copy,entry[2].slice(i+3).replace(/\\([\\`*_{}\[\]<>#!|])/g,'$1'),'zd-daily-entry-title',()=>this.openSource(content.slice(0,entry.index).split('\n').length));el(copy,'p','zd-muted',entry[3]);}}
  }
  plugin.registerView(TYPE,leaf=>new DailyView(leaf));
- plugin.openDaily=async(day=moment().format('YYYY-MM-DD'))=>{if(!core.validDay(day))throw new Error('请选择有效日期。');if(plugin.openingDaily)await plugin.openingDaily;const operation=(async()=>{let leaf=app.workspace.getLeavesOfType(TYPE)[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:TYPE});}await app.workspace.revealLeaf(leaf);if(leaf.isDeferred)await leaf.loadIfDeferred();if(leaf.view.busy&&leaf.view.day!==day)throw new Error('正在处理当前记录，请完成后切换日期。');await leaf.view.setState({day});app.workspace.setActiveLeaf(leaf,{focus:true});return leaf;})();plugin.openingDaily=operation;try{return await operation;}finally{if(plugin.openingDaily===operation)plugin.openingDaily=null;}};
+ plugin.openDaily=async(day=moment().format('YYYY-MM-DD'))=>{
+  if(!core.validDay(day))throw new Error('请选择有效日期。');
+  if(plugin.navigate){
+   return plugin.navigate(TYPE,async leaf=>{
+    if(leaf.view.busy&&leaf.view.day!==day)throw new Error('正在处理当前记录，请完成后切换日期。');
+    await leaf.view.setState({day});
+   });
+  }
+  if(plugin.openingDaily)await plugin.openingDaily;const operation=(async()=>{let leaf=plugin.getWorkbenchLeaf?plugin.getWorkbenchLeaf(TYPE):(app.workspace.getLeavesOfType(TYPE)[0]||app.workspace.getLeaf('tab'));if(leaf.view?.getViewType?.()!==TYPE)await leaf.setViewState({type:TYPE,active:true});await app.workspace.revealLeaf(leaf);if(leaf.isDeferred)await leaf.loadIfDeferred();if(leaf.view.busy&&leaf.view.day!==day)throw new Error('正在处理当前记录，请完成后切换日期。');await leaf.view.setState({day});app.workspace.setActiveLeaf(leaf,{focus:true});return leaf;})();plugin.openingDaily=operation;try{return await operation;}finally{if(plugin.openingDaily===operation)plugin.openingDaily=null;}
+ };
  plugin.addCommand({id:'configure-daily-ai',name:'配置每日记录 AI',callback:()=>plugin.openAISettings()});
  plugin.registerEvent(app.vault.on('modify',file=>{if(file.path.startsWith(FOLDER+'/'))for(const leaf of app.workspace.getLeavesOfType(TYPE))leaf.view.loadRecords?.()?.catch(()=>{});}));
 };

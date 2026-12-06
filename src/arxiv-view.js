@@ -40,7 +40,7 @@ module.exports=function mountArxiv(host,{svc,plugin,state,categories}){
   for(const item of response.items){
    const row=el(results,'article','zd-arxiv-result');row.dataset.arxivId=item.id;
    const meta=el(row,'div','zd-arxiv-meta');el(meta,'span','zd-arxiv-id',item.id);if(item.categories[0])el(meta,'span','',item.categories[0]);if(item.published)el(meta,'time','',item.published);
-   const title=el(row,'h3','zd-arxiv-title');const link=el(title,'a','',item.title);link.href=item.source;link.target='_blank';link.rel='noreferrer';link.setAttribute('aria-label',item.title+'（arXiv 原文页面）');
+   const title=el(row,'h3','zd-arxiv-title');const link=el(title,'a','',item.title);link.href='https://www.alphaxiv.org/abs/'+item.id;link.target='_blank';link.rel='noreferrer';link.setAttribute('aria-label',item.title+'（alphaXiv 页面）');
    const authors=el(row,'p','zd-arxiv-authors',item.authors);authors.title=item.authors;
    const abstract=el(row,'p','zd-arxiv-abstract',item.abstract||'arXiv 未提供摘要。');
    const actions=el(row,'div','zd-arxiv-actions');const more=button(actions,'展开摘要','zd-link',()=>{const expanded=abstract.classList.toggle('is-expanded');more.textContent=expanded?'收起摘要':'展开摘要';more.setAttribute('aria-expanded',String(expanded));});more.setAttribute('aria-expanded','false');

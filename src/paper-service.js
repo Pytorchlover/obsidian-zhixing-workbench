@@ -4,14 +4,33 @@ const c=require('./paper-core');
 const arxiv=require('./arxiv');
 const {classify,normalizeCategory}=require('./paper-categories');
 const {streamChat}=require('./paper-stream');
+const {fastRead}=require('./fast-read');
 const {createHash}=require('crypto');
 module.exports=function paperService(plugin){
- const app=plugin.app,vault=app.vault,docs=new Map(),jobs=new Set();let stopped=false;
+ const app=plugin.app,vault=app.vault,docs=new Map(),jobs=new Set(),listCache=new Map();let stopped=false;
  const discovery=arxiv.createSearch({request:requestUrl}),arxivImports=new Map();
  const filePath=id=>{if(!c.ID.test(id))throw new Error('论文标识无效。');return`${c.ROOT}/${id}/paper.json`;};
- async function load(id){const file=vault.getAbstractFileByPath(filePath(id));if(!file)throw new Error('论文记录不存在。');const paper=JSON.parse(await vault.read(file));if(paper.id!==id||!Array.isArray(paper.pages)||!paper.pdfPath?.startsWith('raw/assets/papers/')||paper.pdfPath.includes('..'))throw new Error('论文记录结构不完整。');paper.category=normalizeCategory(paper.category);return paper;}
- async function update(id,fn){const file=vault.getAbstractFileByPath(filePath(id));if(!file)throw new Error('论文记录不存在。');let next;await vault.process(file,raw=>{next=JSON.parse(raw);fn(next);next.updated=moment().format('YYYY-MM-DD');return JSON.stringify(next,null,2);});return next;}
- async function list(){const files=vault.getFiles().filter(f=>f.path.startsWith(c.ROOT+'/')&&/\/[a-f0-9]{24}\/paper.json$/.test(f.path));const records=await Promise.all(files.map(async f=>{try{const p=JSON.parse(await vault.cachedRead(f));return{id:p.id,category:normalizeCategory(typeof p.category==='string'?p.category:''),collections:p.zotero?.collections||[],tags:p.zotero?.tags||[],title:p.title,titleZh:p.summary?.titleZh||'',authors:p.authors,source:p.source,arxivId:p.arxiv?.id||c.arxivId(p.source),created:p.created,updated:p.updated,status:p.status,pages:p.pages.length,hasSummary:!!p.summary,readDays:p.readDays||[]};}catch{return null;}}));return records.filter(Boolean).sort((a,b)=>b.created.localeCompare(a.created));}
+ async function load(id){const file=vault.getAbstractFileByPath(filePath(id));if(!file)throw new Error('论文记录不存在。');const paper=JSON.parse(await fastRead(vault,file));if(paper.id!==id||!Array.isArray(paper.pages)||!paper.pdfPath?.startsWith('raw/assets/papers/')||paper.pdfPath.includes('..'))throw new Error('论文记录结构不完整。');paper.category=normalizeCategory(paper.category);return paper;}
+ async function update(id,fn){const file=vault.getAbstractFileByPath(filePath(id));if(!file)throw new Error('论文记录不存在。');let next;await vault.process(file,raw=>{next=JSON.parse(raw);fn(next);next.updated=moment().format('YYYY-MM-DD');return JSON.stringify(next,null,2);});listCache.delete(file.path);return next;}
+ async function list(){
+  const files=vault.getFiles().filter(f=>f.path.startsWith(c.ROOT+'/')&&/\/[a-f0-9]{24}\/paper.json$/.test(f.path));
+  const activePaths=new Set(files.map(f=>f.path));
+  for(const key of listCache.keys())if(!activePaths.has(key))listCache.delete(key);
+  const records=await Promise.all(files.map(async f=>{
+   const mtime=f.stat?.mtime;
+   if(typeof mtime==='number'&&mtime>0){
+    const hit=listCache.get(f.path);
+    if(hit&&hit.mtime===mtime)return hit.record;
+   }
+   try{
+    const p=JSON.parse(await fastRead(vault,f,{timeoutMs:3000}));
+    const record={id:p.id,category:normalizeCategory(typeof p.category==='string'?p.category:''),collections:p.zotero?.collections||[],tags:p.zotero?.tags||[],title:p.title,titleZh:p.summary?.titleZh||'',authors:p.authors,source:p.source,arxivId:p.arxiv?.id||c.arxivId(p.source),created:p.created,updated:p.updated,status:p.status,pages:p.pages.length,hasSummary:!!p.summary,readDays:p.readDays||[]};
+    if(typeof mtime==='number'&&mtime>0)listCache.set(f.path,{mtime,record});
+    return record;
+   }catch{return null;}
+  }));
+  return records.filter(Boolean).sort((a,b)=>b.created.localeCompare(a.created));
+ }
  async function pdf(paper,mode='pdf'){const pdfPath=mode==='pdf'?paper.pdfPath:mode==='zh'?paper.layoutPdf?.monoPath:paper.layoutPdf?.dualPath;if(!pdfPath||(mode!=='pdf'&&!pdfPath.startsWith(`${c.ROOT}/${paper.id}/pdf/`))||pdfPath.includes('..'))throw new Error('尚未生成译文 PDF。');if(docs.has(pdfPath))return docs.get(pdfPath);const lib=await loadPdfJs(),file=vault.getAbstractFileByPath(pdfPath);if(!file)throw new Error('PDF 文件不存在，请重新生成。');const doc=await lib.getDocument({data:new Uint8Array(await vault.readBinary(file)),isEvalSupported:false}).promise;docs.set(pdfPath,doc);if(docs.size>3){const id=docs.keys().next().value;const old=docs.get(id);docs.delete(id);old.destroy().catch(()=>{});}return doc;}
 
  const figureJobs=new Map();

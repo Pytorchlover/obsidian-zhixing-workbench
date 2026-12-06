@@ -2,6 +2,7 @@
 const {createHash}=require('crypto');
 const {arxivId,PDF_MAX_BYTES,PDF_MAX_MB}=require('./paper-core');
 const figures=require('./paper-figures');
+const {fastRead}=require('./fast-read');
 const ROOT='projects/个人工作台/每日推荐/配图';
 const text=s=>String(s||'').replace(/\s+/g,' ').trim();
 function figureScore(caption,index=0){
@@ -29,7 +30,7 @@ function createImageService(plugin,{request,loadPdfJs,parse=htmlCandidates,now=D
  const folder=id=>`${ROOT}/${createHash('sha256').update(id).digest('hex').slice(0,24)}`;
  const check=()=>{if(closed)throw Error('插件已关闭。');};
  async function fetch(url){check();const wait=interval-(now()-last);if(wait>0)await pause(wait);check();last=now();let timer;try{return await Promise.race([request({url,throw:false}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('配图请求超时')),timeout);})]);}finally{clearTimeout(timer);}}
- async function cached(id){const file=vault.getAbstractFileByPath(folder(id)+'/figure.json');if(!file)return null;let record;try{record=JSON.parse(await vault.read(file));}catch{return null;}if(record.version!==1||record.id!==id)return null;if(record.kind==='image'){if(!record.figure?.path?.startsWith(folder(id)+'/')||record.figure.path.includes('..')||!vault.getAbstractFileByPath(record.figure.path))return null;return record;}const ttl=record.kind==='unavailable'?86400000:300000;return now()-record.checkedAt<ttl?record:null;}
+ async function cached(id){const file=vault.getAbstractFileByPath(folder(id)+'/figure.json');if(!file)return null;let record;try{record=JSON.parse(await fastRead(vault,file));}catch{return null;}if(record.version!==1||record.id!==id)return null;if(record.kind==='image'){if(!record.figure?.path?.startsWith(folder(id)+'/')||record.figure.path.includes('..')||!vault.getAbstractFileByPath(record.figure.path))return null;return record;}const ttl=record.kind==='unavailable'?86400000:300000;return now()-record.checkedAt<ttl?record:null;}
  async function save(id,record){check();const path=folder(id)+'/figure.json';await plugin.ensureFolders(folder(id));check();const file=vault.getAbstractFileByPath(path),raw=JSON.stringify(record,null,2);if(file)await vault.modify(file,raw);else await vault.create(path,raw);return record;}
  async function store(id,bytes,figure){check();if(bytes.byteLength>8*1024*1024)throw Error('配图超过 8 MB');const ext=imageType(bytes);if(!ext)throw Error('配图格式不受支持');const size=dimensions(bytes);if(size.width<250||size.height<80||size.width*size.height>40000000)throw Error('配图尺寸无效');const hash=createHash('sha256').update(Buffer.from(bytes)).digest('hex').slice(0,16),path=`${folder(id)}/${hash}.${ext}`;await plugin.ensureFolders(folder(id));check();if(!vault.getAbstractFileByPath(path)){const b=Buffer.from(bytes);await vault.createBinary(path,b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));}return save(id,{version:1,id,kind:'image',checkedAt:now(),figure:{...figure,path,width:size.width,height:size.height}});}
  async function fromPdf(id){

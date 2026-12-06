@@ -2,19 +2,19 @@
 const {ItemView,Notice,Modal,MarkdownRenderer,Component,setIcon,parseYaml,stringifyYaml}=require('obsidian');
 const {renderNav}=require('./sidebar-nav'),c=require('./knowledge-core');
 const TYPE='zhixing-knowledge',el=(p,t,cls,text)=>p.createEl(t,{cls,text});
-function button(p,text,fn,cls='zd-secondary',icon){const b=el(p,'button','zd-btn '+cls);b.type='button';if(icon){const s=el(b,'span','zd-icon');setIcon(s,icon);}el(b,'span','',text);b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await fn();}catch(e){new Notice(e.message);}finally{if(b.isConnected)b.disabled=false;}};return b;}
+function button(p,text,fn,cls='zd-secondary',icon){const b=el(p,'button','zd-btn '+cls);b.type='button';if(icon){const s=el(b,'span','zd-icon');setIcon(s,icon);}el(b,'span','',text);b.onclick=async()=>{try{await fn();}catch(e){new Notice(e.message);}};return b;}
 module.exports=function installKnowledge(plugin){
  const app=plugin.app,service=require('./knowledge-service').createKnowledge(plugin,plugin.paperServices,{yaml:{parseYaml,stringifyYaml}});plugin.knowledgeServices=service;
  class KnowledgeView extends ItemView{
   constructor(leaf){super(leaf);this.id=null;this.filter='all';this.serial=0;}
   getViewType(){return TYPE;}getDisplayText(){return'知识沉淀';}getIcon(){return'notebook-pen';}getState(){return{id:this.id};}
-  async setState(state={}){this.id=state.id||null;await this.render();}
-  async onOpen(){this.closed=false;this.contentEl.addClass('zd-view');this.wasBusy=service.state().busy;this.unsubscribe=service.subscribe(()=>{const busy=service.state().busy,finished=this.wasBusy&&!busy;this.wasBusy=busy;this.syncStatus();if(finished&&!this.dirty)void this.render();else if(finished&&this.status)this.status.textContent='整理已完成；当前编辑已保留，保存后刷新查看新记录。';});await this.render();}
-  async onClose(){this.closed=true;this.serial++;this.unsubscribe?.();this.markdownComponent?.unload();this.contentEl.removeClass('zd-view');}
+  async setState(state={}){this.pendingInit=false;const nextId=state.id||null;if(this.root&&this.id===nextId)return;this.id=nextId;void this.render();}
+  async onOpen(){this.closed=false;this.contentEl.addClass('zd-view');this.wasBusy=service.state().busy;this.unsubscribe=service.subscribe(()=>{const busy=service.state().busy,finished=this.wasBusy&&!busy;this.wasBusy=busy;this.syncStatus();if(finished&&!this.dirty)void this.render();else if(finished&&this.status)this.status.textContent='整理已完成；当前编辑已保留，保存后刷新查看新记录。';});this.pendingInit=true;queueMicrotask(()=>{if(!this.closed&&this.pendingInit){this.pendingInit=false;void this.render();}});}
+  async onClose(){this.closed=true;this.pendingInit=false;this.serial++;this.unsubscribe?.();this.markdownComponent?.unload();this.contentEl.removeClass('zd-view');}
   syncStatus(){if(this.closed)return;const state=service.state();if(this.status){this.status.textContent=state.progress||state.error||'';this.status.classList.toggle('zd-error',!!state.error);}this.root?.querySelectorAll('[data-knowledge-generate]').forEach(b=>b.disabled=state.busy);}
   async generate(kind,force=false,day=c.local().day,options={}){try{const run=await service.run(kind,day,{...options,force});this.id=run.id;this.filter='all';}finally{await this.render();}}
-  async render(){const serial=++this.serial,runs=await service.list();if(this.closed||serial!==this.serial)return;this.dirty=false;this.markdownComponent?.unload();this.markdownComponent=null;this.markdownLoaded=false;this.contentEl.empty();this.root=el(this.contentEl,'div','zd zd-knowledge');const side=el(this.root,'aside','zd-side'),brand=el(side,'div','zd-brand');const icon=el(brand,'span','zd-icon');setIcon(icon,'sprout');el(brand,'span','','知行之间');const nav=el(side,'nav','zd-nav');renderNav(nav,plugin,(p,text,cls,fn,ico)=>button(p,text,fn,cls,ico),{active:'distill'});el(side,'p','zd-side-label','从阅读到自己的知识');el(side,'p','zd-knowledge-side-copy','保留来源，分清推断。让每天的阅读与实践，进入持续更新的知识库。');
-   const main=el(this.root,'main','zd-main'),top=el(main,'div','zd-top');el(top,'span','zd-muted','个人空间 / 知识沉淀');button(top,'查看知识体系说明',()=>plugin.openNote('知识沉淀工作流'),'zd-search','book-open');
+  async render(){const serial=++this.serial;this.dirty=false;this.markdownComponent?.unload();this.markdownComponent=null;this.markdownLoaded=false;this.contentEl.empty();this.root=el(this.contentEl,'div','zd zd-knowledge-view');const side=el(this.root,'aside','zd-side'),brand=el(side,'div','zd-brand');const icon=el(brand,'span','zd-icon');setIcon(icon,'sprout');el(brand,'span','','知行之间');const nav=el(side,'nav','zd-nav');renderNav(nav,plugin,(p,text,cls,fn,ico)=>button(p,text,fn,cls,ico),{active:'distill'});el(side,'p','zd-side-label','研究领域');for(const [title,path]of [['VLA 与具身模型','VLA MOC'],['世界模型','世界模型 MOC'],['数据采集','数据采集 MOC'],['机器人工程','机器人工程 MOC'],['Agent 与工具','Agent 学习 MOC']])button(side,title,'zd-topic',()=>plugin.openDirectory(path),'circle-small');require('./theme').slot(side);
+   const main=el(this.root,'main','zd-main'),top=el(main,'div','zd-top');const crumb=el(top,'nav','zd-crumb');button(crumb,'工作台',()=>plugin.openDesk(),'zd-link','house');el(crumb,'span','','/');el(crumb,'span','','知识沉淀');button(top,'查看知识体系说明',()=>plugin.openNote('知识沉淀工作流'),'zd-search','book-open');
    const head=el(main,'header','zd-heading'),intro=el(head,'div');el(intro,'h1','','把学到的，留下来。');el(intro,'p','zd-date','每日提炼新认识，每周连接成体系；自动整理并写入，打开即可阅读。');const actions=el(head,'div','zd-knowledge-actions');for(const [kind,label]of [['daily','提炼今天'],['weekly','综合本周']]){const b=button(actions,label,()=>this.generate(kind),kind==='weekly'?'zd-primary':'zd-secondary',kind==='weekly'?'layers':'sun');b.dataset.knowledgeGenerate='';}
    this.root.addEventListener('input',e=>{if(e.target.closest('.zd-knowledge-detail'))this.dirty=true;});button(actions,'刷新记录',()=>this.render(),'zd-link','refresh-cw');
    this.status=el(main,'p','zd-knowledge-status');this.status.setAttribute('role','status');this.syncStatus();
@@ -22,8 +22,20 @@ module.exports=function installKnowledge(plugin){
    for(const [key,label,min,max]of [['dailyHour','每日时间（北京时间）',0,23],['weeklyHour','周日时间（北京时间）',0,23],['maxSources','单次最多资料数',1,40]]){const l=el(form,'label','zd-recommend-field',label),i=el(l,'input');i.type='number';i.min=min;i.max=max;i.value=config[key];i.setAttribute('aria-label',label);inputs[key]=i;}
    el(form,'p','zd-muted','Obsidian 开着时到点生成，错过后下次打开补最近一期。一次生成调用 MiniMax 1 次；失败按小时最多重试 2 次，无资料不调用。默认自动写入知识页、日报和周报；关闭自动写入后仅保留草稿。');el(form,'p','zd-muted','处理时间范围内的日记、修改过的项目/知识笔记及发生阅读活动的论文。仅发送选入的文本选摘；不会把未读论文推荐当作知识。生成前可关闭自动整理，资料数可调整。');
    const submit=el(form,'button','zd-btn zd-primary','保存设置');submit.type='submit';form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await service.configure({...config,...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.type==='checkbox'?v.checked:Number(v.value)]))});new Notice('知识整理设置已保存。');}catch(error){new Notice(error.message);}finally{submit.disabled=false;}};
-   const controls=el(main,'div','zd-knowledge-tabs');for(const [key,label]of [['all','知识动态'],['draft','待处理'],['lint','知识体检']])button(controls,label,async()=>{this.filter=key;await this.render();},this.filter===key?'zd-primary':'zd-secondary');
-   const body=el(main,'div','zd-knowledge-body');if(this.filter==='lint'){const result=await service.lint({persist:true});if(this.closed||serial!==this.serial)return;el(body,'h2','',`${result.pages} 个知识页面 · ${result.issues.length} 项待检查`);el(body,'p','zd-muted',`根目录 Clippings 还有 ${result.rootClippings} 个文件。新剪藏请落入 raw/clippings；已有资料需确认后再移动。此处检查结构，不代表所有研究结论已核验。`);for(const item of result.issues){const row=el(body,'div','zd-knowledge-lint');button(row,item.path,()=>plugin.openNote(item.path,undefined,true),'zd-link');el(row,'span','zd-muted',item.message);}return;}
+   const controls=el(main,'div','zd-knowledge-tabs');for(const [key,label]of [['all','知识动态'],['draft','待处理'],['lint','知识体检']])button(controls,label,async()=>{this.filter=key;void this.render();},this.filter===key?'zd-primary':'zd-secondary');
+   const body=el(main,'div','zd-knowledge-body');
+   const loadingTip=el(body,'p','zd-muted','正在读取本地整理记录…');
+   let runs=[];
+   try{
+    runs=await service.list();
+   }catch(e){
+    if(this.closed||serial!==this.serial)return;
+    loadingTip.remove();
+    const err=el(body,'div','zd-empty');el(err,'strong','','读取整理记录失败');el(err,'p','zd-error',e?.message||'未知错误');button(err,'重新读取',()=>this.render(),'zd-secondary','refresh-cw');return;
+   }
+   if(this.closed||serial!==this.serial)return;
+   loadingTip.remove();
+   if(this.filter==='lint'){let result;try{result=await service.lint({persist:true});}catch(e){if(this.closed||serial!==this.serial)return;const err=el(body,'div','zd-empty');el(err,'strong','','知识体检失败');el(err,'p','zd-error',e?.message||'未知错误');button(err,'重试',()=>this.render(),'zd-secondary','refresh-cw');return;}if(this.closed||serial!==this.serial)return;el(body,'h2','',`${result.pages} 个知识页面 · ${result.issues.length} 项待检查`);el(body,'p','zd-muted',`根目录 Clippings 还有 ${result.rootClippings} 个文件。新剪藏请落入 raw/clippings；已有资料需确认后再移动。此处检查结构，不代表所有研究结论已核验。`);for(const item of result.issues){const row=el(body,'div','zd-knowledge-lint');button(row,item.path,()=>plugin.openNote(item.path,undefined,true),'zd-link');el(row,'span','zd-muted',item.message);}return;}
    const layout=el(body,'div','zd-knowledge-layout'),list=el(layout,'nav','zd-knowledge-runs');list.setAttribute('aria-label','知识整理记录');const visible=runs.filter(r=>this.filter==='all'||r.status==='error'||r.status==='draft'&&(!r.reportPath||r.insights.some(i=>!i.published&&!i.omitted)));for(const run of visible){const b=button(list,({daily:'每日提炼',weekly:'每周综合',capture:'阅读沉淀'})[run.kind]+' · '+run.period.key,async()=>{this.id=run.id;await this.render();},this.id===run.id?'is-active':'');el(b,'small','',run.publishError?'写入待恢复':run.status==='published'?'已自动沉淀':run.status==='error'?'生成失败':run.status==='empty'?'没有新增资料':`${run.insights.filter(i=>!i.published&&!i.omitted).length} 条待处理${run.reportPath?' · 已保存复盘':''}`);}
    const run=runs.find(r=>r.id===this.id)||visible[0],detail=el(layout,'section','zd-knowledge-detail');if(!run){el(detail,'div','zd-empty','还没有知识整理记录。点击“提炼今天”或“综合本周”，从现有资料开始。');return;}this.id=run.id;this.drawRun(detail,run);
   }
@@ -46,7 +58,10 @@ module.exports=function installKnowledge(plugin){
   }
  }
  plugin.registerView(TYPE,leaf=>new KnowledgeView(leaf));
- plugin.openKnowledge=async id=>{let leaf=app.workspace.getLeavesOfType(TYPE)[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:TYPE});}if(leaf.isDeferred)await leaf.loadIfDeferred();await leaf.view.setState({id});await app.workspace.revealLeaf(leaf);app.workspace.setActiveLeaf(leaf,{focus:true});return leaf;};
+ plugin.openKnowledge=async id=>{
+  if(plugin.navigate)return plugin.navigate(TYPE,async leaf=>{await leaf.view.setState({id});});
+  let leaf=plugin.getWorkbenchLeaf?plugin.getWorkbenchLeaf(TYPE):(app.workspace.getLeavesOfType(TYPE)[0]||app.workspace.getLeaf('tab'));if(leaf.view?.getViewType?.()!==TYPE)await leaf.setViewState({type:TYPE,active:true});if(leaf.isDeferred)await leaf.loadIfDeferred();await leaf.view.setState({id});await app.workspace.revealLeaf(leaf);app.workspace.setActiveLeaf(leaf,{focus:true});return leaf;
+ };
  plugin.captureKnowledge=async(paperId,selection)=>{new Notice('正在提炼阅读内容并自动沉淀到知识库。');const run=await service.run('capture',c.local().day,{paperId,selection});await plugin.openKnowledge(run.id);};
  plugin.addCommand({id:'open-knowledge',name:'打开知识沉淀',callback:()=>plugin.openKnowledge()});for(const [kind,label]of [['daily','提炼今日知识'],['weekly','综合本周知识']])plugin.addCommand({id:'knowledge-'+kind,name:label,callback:()=>service.run(kind).then(run=>plugin.openKnowledge(run.id)).catch(e=>new Notice(e.message))});
  plugin.registerInterval(window.setInterval(()=>{service.tick().catch(()=>{});},60000));app.workspace.onLayoutReady(()=>{service.tick().catch(()=>{});});

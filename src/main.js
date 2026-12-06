@@ -2,6 +2,7 @@
 const {renderNav}=require('./sidebar-nav');
 const {Plugin, ItemView, MarkdownRenderChild, Notice, FuzzySuggestModal, PluginSettingTab, Setting, setIcon, moment} = require('obsidian');
 const {TimerAlert}=require('./timer-alert');
+const {fastRead,withTimeout}=require('./fast-read');
 const VIEW = 'zhixing-research-desk';
 const DAILY = 'projects/个人工作台/日记';
 const HOME = '知识库首页.md';
@@ -55,7 +56,7 @@ class Desk{
     this.homeNav=renderNav(nav,this.plugin,button,{active:'desk',actions:{desk:()=>this.selectTab('today')},run:fn=>this.act(fn)}).desk;
     el(side,'p','zd-side-label','研究领域');
     for(const [label,link] of [['VLA 与具身模型','VLA MOC'],['世界模型','世界模型 MOC'],['数据采集','数据采集 MOC'],['机器人工程','机器人工程 MOC'],['Agent 与工具','Agent 学习 MOC']])button(side,label,'zd-topic',()=>this.plugin.openNote(link),'circle-small');
-    const sf=el(side,'div','zd-side-foot');el(sf,'span','zd-avatar','我');el(sf,'span','','我的本地知识库');
+    const sf=el(side,'div','zd-side-foot');el(sf,'span','zd-avatar','我');el(sf,'span','','我的本地知识库');require('./theme').mount(sf);
     const main=el(this.root,'main','zd-main');const top=el(main,'div','zd-top');const crumb=el(top,'div','zd-crumb');icon(crumb,'house');el(crumb,'span','','个人空间 / 工作台');
     button(top,'搜索笔记','zd-search',()=>this.plugin.app.commands.executeCommandById('switcher:open'),'search');
     const heading=el(main,'header','zd-heading');const intro=el(heading,'div');el(intro,'h1','','把今天，留给重要的事。');this.date=el(intro,'p','zd-date');
@@ -72,6 +73,15 @@ class Desk{
     const lower=el(main,'div','zd-lower');const projects=el(lower,'section','zd-panel zd-projects');const ph=el(projects,'div','zd-section-head');el(ph,'h2','','项目空间');button(ph,'查看全部','zd-link',()=>this.plugin.pickProjects(),'arrow-up-right');this.projects=el(projects,'div','zd-project-list');
     const knowledge=el(lower,'section','zd-knowledge');const kh=el(knowledge,'div','zd-section-head');el(kh,'h2','','回到知识里');el(kh,'span','zd-muted','最近更新');this.notes=el(knowledge,'div','zd-note-list');
     const links=el(knowledge,'div','zd-quick-links');for(const [label,path] of [['全库目录','wiki/index.md'],['学习路线','学习路线'],['使用说明','个人工作台使用指南']])button(links,label,'',()=>this.plugin.openNote(path),'arrow-up-right');
+    const hubRow=el(main,'div','zd-lower zd-hub-strip');
+    const bmPanel=el(hubRow,'section','zd-panel zd-desk-bookmarks');
+    const bmh=el(bmPanel,'div','zd-section-head');el(bmh,'h2','','常用直达与平台凭据');button(bmh,'管理全部','zd-link',()=>this.plugin.openBookmarks?.(),'arrow-up-right');
+    this.deskBookmarks=el(bmPanel,'div','zd-desk-bookmark-grid');
+    const gpuPanel=el(hubRow,'section','zd-panel zd-desk-gpu');
+    const gpuh=el(gpuPanel,'div','zd-section-head');el(gpuh,'h2','','集群算力');button(gpuh,'监控面板','zd-link',()=>this.plugin.openGpuMonitor?.(),'arrow-up-right');
+    this.deskGpu=el(gpuPanel,'div','zd-desk-gpu-body');
+    this.gpuUnsub=this.plugin.gpuMonitor?.subscribe(()=>this.renderDeskGpu());
+    this.bmUnsub=this.plugin.bookmarksService?.subscribe(()=>this.renderDeskBookmarks());
     this.refresh();this.updateTimer();
   }
   async act(fn){try{await fn();}catch(e){new Notice('未完成：'+e.message);}}
@@ -89,8 +99,55 @@ class Desk{
       if(!visible.length){const empty=el(this.taskList,'div','zd-empty');icon(empty,'leaf');el(empty,'strong','',this.tab==='today'?'今天还没有安排任务':this.tab==='done'?'完成的事，会出现在这里':'这里暂时没有待办');el(empty,'p','',this.tab==='today'?'写下下一步，或者从「待完成」里挑一件。':'任务保存在项目或知识笔记中，工作台会自动汇总。');}
       visible.slice(0,40).forEach(t=>this.renderTask(t));
       if(visible.length>40)el(this.taskList,'p','zd-muted',`当前显示前 40 项；全部 ${visible.length} 项可到源笔记查看。`);
-      this.renderProjects();this.renderNotes();
+      this.renderProjects();this.renderNotes();this.renderDeskBookmarks();this.renderDeskGpu();
     }catch(e){if(!this.disposed){this.taskList.empty();el(this.taskList,'p','zd-error','读取任务失败：'+e.message);button(this.taskList,'重新读取','zd-link',()=>this.refresh());}}
+  }
+  async renderDeskBookmarks(){
+    if(!this.deskBookmarks||this.disposed||!this.plugin.bookmarksService)return;
+    const all=await this.plugin.bookmarksService.loadAll();
+    if(this.disposed||!this.deskBookmarks.isConnected)return;
+    this.deskBookmarks.empty();
+    const pinned=all.filter(x=>x.pinned).slice(0,6);
+    if(!pinned.length){el(this.deskBookmarks,'p','zd-muted','在「常用导航」中置顶网址或平台后，会显示在这里。');return;}
+    for(const item of pinned){
+      const card=el(this.deskBookmarks,'div','zd-desk-bm-item');
+      const link=el(card,'a','zd-desk-bm-link',item.title);
+      link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';
+      const meta=el(card,'div','zd-desk-bm-meta');
+      el(meta,'span','zd-muted',item.env?`${item.category} · ${item.env}`:item.category);
+      if(item.hasSecret){
+        button(meta,'复制密码','zd-link',()=>{
+          const secret=this.plugin.bookmarksService.getPassword(item.id);
+          if(!secret){new Notice('请先在常用导航中配置密码');return;}
+          require('electron').clipboard.writeText(secret);
+          new Notice(`已复制 ${item.title} 的密码`);
+        },'key');
+      }
+    }
+  }
+  renderDeskGpu(){
+    if(!this.deskGpu||this.disposed||!this.plugin.gpuMonitor)return;
+    this.deskGpu.empty();
+    const snap=this.plugin.gpuMonitor.getSnapshot();
+    const sum=snap.summary;
+    if(!sum.total_gpus&&!snap.scanning){
+      el(this.deskGpu,'p','zd-muted','点击探测 ~/.ssh/config 中的 GPU 服务器状态。');
+      button(this.deskGpu,'立即探测集群','zd-secondary',()=>this.plugin.gpuMonitor.rescan(),'cpu');
+      return;
+    }
+    if(snap.scanning&&!sum.total_gpus){
+      el(this.deskGpu,'p','zd-muted','正在并发探测 SSH 算力主机…');
+      return;
+    }
+    const stat=el(this.deskGpu,'div','zd-desk-gpu-stat');
+    el(stat,'strong','',`真·空闲 ${sum.ready_gpus} / ${sum.total_gpus} 卡`);
+    el(stat,'span','zd-muted',`${sum.online_nodes} 节点在线 · 显存 ${sum.vram_pct}%`);
+    const track=el(this.deskGpu,'div','zd-gpu-bar-track');
+    const fill=el(track,'div','zd-gpu-bar-fill');
+    fill.style.width=`${Math.min(100,Math.max(0,sum.vram_pct))}%`;
+    const actions=el(this.deskGpu,'div','zd-quick-links');
+    button(actions,'刷新状态','',()=>this.plugin.gpuMonitor.pollActive(),'refresh-cw');
+    button(actions,'打开详情','',()=>this.plugin.openGpuMonitor(),'cpu');
   }
   renderTask(task){
     const row=el(this.taskList,'div','zd-task'+(task.done?' is-done':''));const check=el(row,'input','zd-check');check.type='checkbox';check.checked=task.done;check.setAttribute('aria-label',(task.done?'重新打开任务：':'完成任务：')+task.text);
@@ -119,19 +176,22 @@ class Desk{
     this.focusFoot=el(panel,'p','zd-focus-foot');this.timerError=el(panel,'div','zd-timer-error');this.timerError.setAttribute('role','status');
   }
   updateTimer(){
-    if(this.disposed)return;const t=this.plugin.data.timer;const ms=this.plugin.remaining();const sec=Math.ceil(ms/1000),min=Math.floor(sec/60);this.time.textContent=String(min).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+    if(this.disposed||!this.root?.isConnected||(typeof document!=='undefined'&&document.hidden))return;
+    const t=this.plugin.data.timer;const ms=this.plugin.remaining();const sec=Math.ceil(ms/1000),min=Math.floor(sec/60);this.time.textContent=String(min).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
     this.timerMode.textContent=t.state==='running'?'进行中':t.state==='paused'?'已暂停':'准备就绪';
     this.timerHint.textContent=t.phase==='focus'?'一次只做一件事':'给注意力一点留白';
     this.target.textContent=t.label||'选一件事，或者直接开始';
     this.ring.style.setProperty('--zd-progress',`${Math.max(0,Math.min(100,(1-ms/t.totalMs)*100))}%`);
     const label=t.state==='running'?'暂停':t.state==='paused'?'继续':t.phase==='focus'?'开始专注':'开始休息';
-    this.timerButton.querySelector('span:last-child').textContent=label;setIcon(this.timerButton.querySelector('.zd-icon'),t.state==='running'?'pause':'play');
+    this.timerButton.querySelector('span:last-child').textContent=label;
+    const iconName=t.state==='running'?'pause':'play';
+    if(this.timerIconName!==iconName){this.timerIconName=iconName;setIcon(this.timerButton.querySelector('.zd-icon'),iconName);}
     this.timerButton.disabled=this.plugin.finishing;this.reset.disabled=this.plugin.finishing;
     for(const [phase,b] of Object.entries(this.phaseButtons)){b.classList.toggle('is-active',phase===t.phase);b.disabled=t.state!=='idle'||this.plugin.finishing;}
     this.focusFoot.textContent=`${this.plugin.data.durations.focus} 分钟专注 · ${this.plugin.data.durations.short} 分钟休息`;
     this.timerError.empty();if(this.plugin.timerError){el(this.timerError,'p','zd-error',this.plugin.timerError);button(this.timerError,'重试保存','zd-link',()=>this.act(()=>this.plugin.finishTimer()));}
   }
-  destroy(){this.disposed=true;this.plugin.desks.delete(this);}
+  destroy(){this.disposed=true;this.gpuUnsub?.();this.bmUnsub?.();this.plugin.desks.delete(this);}
 }
 class DeskSettings extends PluginSettingTab{
   constructor(app,plugin){super(app,plugin);this.plugin=plugin;}
@@ -144,8 +204,10 @@ class DeskSettings extends PluginSettingTab{
 }
 module.exports=class ResearchDesk extends Plugin{
   async onload(){
+    this.register(require('./theme').install());
     const saved=await this.loadData();this.data=defaults();if(saved){this.data={...this.data,...saved,durations:{...this.data.durations,...saved.durations},timer:{...this.data.timer,...saved.timer}};}
     this.desks=new Set();this.queue=Promise.resolve();this.finishing=false;this.timerError='';this.nextRetry=0;this.dailyPromise=null;
+    this.taskCache=new Map();this.navSeq=0;this.navQueue=Promise.resolve();
     this.timerAlert=new TimerAlert(this);
     this.registerView(VIEW,leaf=>new DeskView(leaf,this));
     require('./navigation')(this);
@@ -153,26 +215,44 @@ module.exports=class ResearchDesk extends Plugin{
     require('./daily')(this);
     require('./papers')(this);
     require('./knowledge')(this);
+    require('./hub-views')(this);
+    require('./embodied-feed')(this);
     this.registerMarkdownCodeBlockProcessor('zhixing-desk',(_source,container,ctx)=>ctx.addChild(new DeskBlock(container,this)));
     this.addRibbonIcon('sprout','打开个人工作台',()=>this.openDesk());
     this.addCommand({id:'open-desk',name:'打开个人工作台',callback:()=>this.openDesk()});
     this.addCommand({id:'open-today',name:'打开今日记录',callback:()=>this.openDaily().catch(e=>new Notice(e.message))});
     this.addSettingTab(new DeskSettings(this.app,this));
     const schedule=()=>{window.clearTimeout(this.refreshTimeout);this.refreshTimeout=window.setTimeout(()=>{for(const d of this.desks)d.refresh();},180);};
-    this.registerEvent(this.app.metadataCache.on('changed',file=>{if(this.eligible(file.path))schedule();}));
-    for(const name of ['delete','rename','create'])this.registerEvent(this.app.vault.on(name,schedule));
+    this.registerEvent(this.app.metadataCache.on('changed',(file,data,cache)=>{if(!this.eligible(file.path))return;if(typeof data==='string')this.taskCache.set(file.path,{mtime:file.stat?.mtime||0,tasks:this.parseTasks(file,data,cache)});else this.taskCache.delete(file.path);schedule();}));
+    this.registerEvent(this.app.vault.on('delete',file=>{if(file?.path)this.taskCache.delete(file.path);schedule();}));
+    this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{if(oldPath)this.taskCache.delete(oldPath);if(file?.path)this.taskCache.delete(file.path);schedule();}));
+    this.registerEvent(this.app.vault.on('create',schedule));
     this.registerInterval(window.setInterval(()=>this.checkTimer(),1000));
     this.registerDomEvent(window,'focus',()=>this.checkTimer());
     this.registerDomEvent(document,'visibilitychange',()=>{if(!document.hidden)this.checkTimer();});
     try{const power=require('@electron/remote').powerMonitor;const resume=()=>this.checkTimer();power.on('resume',resume);this.register(()=>power.removeListener('resume',resume));}catch{}
-    this.registerInterval(window.setInterval(schedule,60000));
     this.app.workspace.onLayoutReady(()=>{if(this.data.openOnStartup)this.openDesk();if(this.data.pendingTimerAlert)this.timerAlert.show(this.data.pendingTimerAlert,{silent:true});this.checkTimer();});
   }
   onunload(){this.previewAlert?.close();this.timerAlert?.close();window.clearTimeout(this.refreshTimeout);for(const d of [...this.desks])d.destroy();}
   eligible(path){return (path.startsWith('projects/')||path.startsWith('wiki/'))&&path.endsWith('.md')&&!path.includes('/设计预览/')&&!path.endsWith('/设计说明.md')&&!path.includes('/plugin/');}
+  parseTasks(file,text,cache){
+    const lines=text.split('\n');
+    const items=(cache||this.app.metadataCache.getFileCache(file))?.listItems||[];
+    return items.filter(i=>[' ','x','X'].includes(i.task)).flatMap(item=>{const raw=lines[item.position.start.line];if(!raw)return[];const match=raw.match(/^\s*[-*+] \[([ xX])\]\s+(.*)/);if(!match)return[];const due=match[2].match(/(?:📅|⏳)\s*(\d{4}-\d{2}-\d{2})/);return [{path:file.path,line:item.position.start.line,raw,done:match[1].toLowerCase()==='x',due:due?.[1]||'',text:safeText(match[2].replace(/(?:📅|⏳|✅)\s*\d{4}-\d{2}-\d{2}/g,'').replace(/(?:^|\s)#(?:today|今日)(?=\s|$)/g,'')).trim(),project:file.path.startsWith(DAILY+'/')?'每日记录':file.path.split('/')[1]}];});
+  }
   async getTasks(){
     const files=this.app.vault.getMarkdownFiles().filter(f=>this.eligible(f.path)&&(this.app.metadataCache.getFileCache(f)?.listItems||[]).some(i=>i.task!==undefined));
-    const groups=await Promise.all(files.map(async file=>{const text=await this.app.vault.cachedRead(file),lines=text.split('\n');return (this.app.metadataCache.getFileCache(file)?.listItems||[]).filter(i=>[' ','x','X'].includes(i.task)).flatMap(item=>{const raw=lines[item.position.start.line];if(!raw)return[];const match=raw.match(/^\s*[-*+] \[([ xX])\]\s+(.*)/);if(!match)return[];const due=match[2].match(/(?:📅|⏳)\s*(\d{4}-\d{2}-\d{2})/);return [{path:file.path,line:item.position.start.line,raw,done:match[1].toLowerCase()==='x',due:due?.[1]||'',text:safeText(match[2].replace(/(?:📅|⏳|✅)\s*\d{4}-\d{2}-\d{2}/g,'').replace(/(?:^|\s)#(?:today|今日)(?=\s|$)/g,'')).trim(),project:file.path.startsWith(DAILY+'/')?'每日记录':file.path.split('/')[1]}];});}));
+    const activePaths=new Set(files.map(f=>f.path));
+    for(const key of this.taskCache.keys())if(!activePaths.has(key))this.taskCache.delete(key);
+    const groups=await Promise.all(files.map(async file=>{
+      const mtime=file.stat?.mtime||0,cached=this.taskCache.get(file.path);
+      if(cached&&cached.mtime===mtime)return cached.tasks;
+      const text=await fastRead(this.app.vault,file,{skipEvicted:true,timeoutMs:2500}).catch(()=>null);
+      if(text===null)return cached?.tasks||[];
+      const tasks=this.parseTasks(file,text);
+      this.taskCache.set(file.path,{mtime,tasks});
+      return tasks;
+    }));
     return groups.flat().sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.path.localeCompare(b.path)||a.line-b.line);
   }
   async toggleTask(task,done){if(!this.eligible(task.path))throw new Error('这个位置不支持修改任务。');const file=this.app.vault.getAbstractFileByPath(task.path);if(!file)throw new Error('源笔记已不存在。');await this.app.vault.process(file,data=>replaceTask(data,task,done));}
@@ -180,7 +260,8 @@ module.exports=class ResearchDesk extends Plugin{
   async ensureDaily(day=today()){
     const path=`${DAILY}/${day}.md`;let file=this.app.vault.getAbstractFileByPath(path);if(file)return file;
     await this.ensureFolders(DAILY);let template=this.app.vault.getAbstractFileByPath('templates/工作台每日记录模板.md');
-    const source=template?await this.app.vault.read(template):`---\nstatus: active\ntype: daily\ntags: [daily]\ncreated: ${day}\nupdated: ${day}\nsources: []\n---\n\n# ${day}\n\n## 今日待办\n\n## 工作记录\n\n## 专注记录\n\n## 日终回顾\n`;
+    const fallback=`---\nstatus: active\ntype: daily\ntags: [daily]\ncreated: ${day}\nupdated: ${day}\nsources: []\n---\n\n# ${day}\n\n## 今日待办\n\n## 工作记录\n\n## 专注记录\n\n## 日终回顾\n`;
+    const source=(template?await fastRead(this.app.vault,template,{timeoutMs:2000}).catch(()=>null):null)||fallback;
     const content=source.replaceAll('{{date:YYYY-MM-DD}}',day).replaceAll('{{date}}',day).replaceAll('{{title}}',day);
     try{return await this.app.vault.create(path,content);}catch(e){file=this.app.vault.getAbstractFileByPath(path);if(file)return file;throw e;}
   }
@@ -200,16 +281,55 @@ module.exports=class ResearchDesk extends Plugin{
     return this.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('projects/')&&f.basename==='_context'&&f.path!== 'projects/个人工作台/_context.md').map(f=>{const dir=f.path.split('/')[1],pair=names[dir]||[dir,'项目上下文'];return{path:f.path,title:pair[0],subtitle:pair[1]};}).sort((a,b)=>{const ids=Object.keys(names);const score=x=>{const n=ids.indexOf(x.path.split('/')[1]);return n<0?999:n;};return score(a)-score(b);});
   }
   pickProjects(){return this.openDirectory('项目总览');}
+  getWorkbenchLeaf(targetType){
+    const types=new Set(['zhixing-research-desk','zhixing-navigation','zhixing-daily','zhixing-papers','zhixing-knowledge','zhixing-gpu-monitor','zhixing-bookmarks','zhixing-embodied-feed']);
+    const isWb=leaf=>{
+      const vt=leaf?.view?.getViewType?.();
+      return types.has(vt)||(vt==='markdown'&&leaf?.view?.file?.path==='知识库首页.md');
+    };
+    const active=this.app.workspace.activeLeaf;
+    let primary=isWb(active)?active:null;
+    if(!primary){
+      for(const t of types){
+        const found=this.app.workspace.getLeavesOfType(t)[0];
+        if(found){primary=found;break;}
+      }
+    }
+    if(primary){
+      for(const t of types){
+        for(const l of this.app.workspace.getLeavesOfType(t)){
+          if(l!==primary)l.detach();
+        }
+      }
+      return primary;
+    }
+    return this.app.workspace.getLeaf('tab');
+  }
+  navigate(type,applyState){
+    const seq=++this.navSeq;
+    const run=this.navQueue.then(async()=>{
+      if(seq!==this.navSeq)return null;
+      const leaf=this.getWorkbenchLeaf(type);
+      if(leaf.view?.getViewType?.()!==type)await leaf.setViewState({type,active:true});
+      if(leaf.isDeferred)await leaf.loadIfDeferred();
+      if(seq!==this.navSeq)return leaf;
+      if(applyState)await applyState(leaf);
+      if(seq!==this.navSeq)return leaf;
+      await this.app.workspace.revealLeaf(leaf);
+      this.app.workspace.setActiveLeaf(leaf,{focus:true});
+      return leaf;
+    });
+    this.navQueue=run.catch(()=>{});
+    return run;
+  }
   async openDesk(){
-    if(this.openingDesk)return this.openingDesk;
-    this.openingDesk=(async()=>{let leaf=this.app.workspace.getLeavesOfType(VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:VIEW,active:true});}if(leaf.isDeferred)await leaf.loadIfDeferred();await this.app.workspace.revealLeaf(leaf);this.app.workspace.setActiveLeaf(leaf,{focus:true});if(leaf.view.desk)await leaf.view.desk.refresh();return leaf;})();
-    try{return await this.openingDesk;}finally{this.openingDesk=null;}
+    return this.navigate(VIEW,leaf=>{if(leaf.view?.desk)void leaf.view.desk.refresh();});
   }
   checkTimer(){for(const d of this.desks)d.updateTimer();if(this.data.timer.state==='running'&&this.remaining()<=0&&!this.finishing&&Date.now()>=this.nextRetry)this.finishTimer().catch(()=>{});}
   previewTimerAlert(){const preview={data:this.data,handleTimerAlert:async()=>{},openDesk:()=>this.openDesk()};this.previewAlert?.close();this.previewAlert=new TimerAlert(preview);this.previewAlert.show({id:'preview',phase:'focus',label:'提醒效果预览 · 不会启动计时',totalMs:this.data.durations.focus*60000,completedAt:Date.now()});}
   async handleTimerAlert(action,id){await this.transact(d=>{const a=d.pendingTimerAlert;if(!a||a.id!==id)return;if(action!=='dismiss'&&d.timer.state!=='idle')throw new Error('已有新的计时，请先处理当前计时。');if(action!=='dismiss'){const phase=action==='extend'?'focus':a.phase==='focus'?'short':'focus';const duration=action==='extend'?300000:d.durations[phase]*60000;d.timer={...d.timer,phase,state:'running',totalMs:duration,remainingMs:duration,endsAt:Date.now()+duration,id:'zd-'+Date.now()+'-'+Math.random().toString(36).slice(2,9),label:a.label};}d.pendingTimerAlert=null;});}
   remaining(){const t=this.data.timer;return t.state==='running'?Math.max(0,t.endsAt-Date.now()):t.remainingMs;}
-  transact(fn){const operation=this.queue.then(async()=>{const next=JSON.parse(JSON.stringify(this.data));await fn(next);await this.saveData(next);this.data=next;for(const desk of this.desks)desk.updateTimer();});this.queue=operation.catch(()=>{});return operation;}
+  transact(fn){const operation=this.queue.then(async()=>{const next=JSON.parse(JSON.stringify(this.data));await fn(next);await withTimeout(this.saveData(next),8000,'保存插件设置');this.data=next;for(const desk of this.desks)desk.updateTimer();});this.queue=operation.catch(()=>{});return operation;}
   async setFocus(label){await this.transact(d=>{if(d.timer.state!=='idle')throw new Error('本次计时已开始，请暂停后完成或重置，再更换任务。');d.timer.label=label;});new Notice('专注内容已设为：'+label);}
   async changePhase(phase){if(!['focus','short','long'].includes(phase))throw new Error('未知计时模式。');await this.transact(d=>{if(d.timer.state!=='idle')throw new Error('请先重置本次计时。');d.timer.phase=phase;d.timer.remainingMs=d.timer.totalMs=d.durations[phase]*60000;d.timer.id=null;});}
   async timerAction(){

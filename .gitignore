@@ -16,6 +16,7 @@ local.enc*
 *.log
 
 .venv-zotero/
+.oil-ui/
 
 # Local knowledge runtime and private vault roots
 /projects/

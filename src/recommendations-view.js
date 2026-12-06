@@ -17,9 +17,11 @@ module.exports=function mountRecommendations(host,{plugin,svc}){
  const nums={};for(const [key,text,min,max] of [['hour','每天更新时间（本机整点）',0,23],['days','检索最近多少天',1,90],['limit','每日最多解读篇数',1,12],['minScore','优先推荐分数线',0,100]]){const i=label(text);i.type='number';i.min=min;i.max=max;i.value=cfg[key];nums[key]=i;}
  const enabled=label('每日自动更新');enabled.type='checkbox';enabled.checked=cfg.enabled;
  const ai=label('使用已配置的 MiniMax 解读与评分');ai.type='checkbox';ai.checked=cfg.ai;
+ const wechatEnabled=label('同时同步 ZLZCHAT 具身公众号订阅（具身智能之心 / 具身纪元 / 天南具身公园等）');wechatEnabled.type='checkbox';wechatEnabled.checked=Boolean(cfg.wechatEnabled);
+ const wechatBaseUrl=label('ZLZCHAT RSS 地址（支持局域网或 Tailscale）');wechatBaseUrl.value=cfg.wechatBaseUrl||'http://127.0.0.1:10082';
  el(form,'p','zd-muted','Obsidian 开着时每日到点检索；错过后在下次打开时补查。每篇新候选最多调用模型 3 次，同摘要与关键词复用缓存。关键词适合使用英文。');
  const save=el(form,'button','zd-btn zd-primary','保存设置');save.type='submit';const saved=el(form,'p','zd-muted');saved.setAttribute('role','status');
- form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{const value={...cfg,keywords:keywords.value.split('\n').map(x=>x.trim()).filter(Boolean),categories:categories.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),enabled:enabled.checked,ai:ai.checked};for(const [key,input]of Object.entries(nums))value[key]=Number(input.value);await service.configure(value);saved.textContent='设置已保存；下次更新按新方向检索，也可以立即点击“更新推荐”。';}catch(e){saved.textContent=e.message;}finally{save.disabled=false;}};
+ form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{const value={...cfg,keywords:keywords.value.split('\n').map(x=>x.trim()).filter(Boolean),categories:categories.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),enabled:enabled.checked,ai:ai.checked,wechatEnabled:wechatEnabled.checked,wechatBaseUrl:wechatBaseUrl.value.trim()};for(const [key,input]of Object.entries(nums))value[key]=Number(input.value);await service.configure(value);saved.textContent='设置已保存；下次更新按新方向检索，也可以立即点击“更新推荐”。';}catch(e){saved.textContent=e.message;}finally{save.disabled=false;}};
  const info=el(host,'details','zd-recommend-method');el(info,'summary','','评分如何计算');el(info,'p','','复用 WujieHOT 的五维评分：实质份量、信息增量、证据强度、共振面、可用性；论文权重为 5 / 3 / 1 / 0 / 1。两次独立调用取平均并向下取整。分数表示关注价值，不是论文真实性或学术质量认证；当前分数线未经个人标注样本校准，可在设置中调整。');el(info,'p','','证据检查仅针对 arXiv 摘要：提及实验或开源不代表已经核实全文、代码、结果或同行评审。材料不足会显示“待核对”。');const upstream=el(info,'a','','查看 WujieHOT 评分标准');upstream.href='https://github.com/Pytorchlover/WujieHOT/blob/main/industry/prompts/selection-score.md';upstream.target='_blank';upstream.rel='noopener noreferrer';
  const list=el(host,'div','zd-recommend-list');
  function illustration(card,paper){
@@ -37,12 +39,13 @@ module.exports=function mountRecommendations(host,{plugin,svc}){
  }
 
  async function draw(){const request=++serial;const state=service.state();refresh.disabled=state.busy;refresh.textContent=state.busy?'正在更新…':'更新推荐';status.textContent=state.progress||state.error||'';if(state.busy&&report)return;
+  if(!report&&!list.children.length)el(list,'p','zd-muted','正在加载推荐列表…');
   const next=await service.latest();if(disposed||request!==serial)return;report=next;list.empty();const local=new Map((await svc.list()).map(x=>[baseId(x.arxivId||x.source),x.id]));if(disposed||request!==serial)return;
   if(!report){el(list,'div','zd-empty','还没有推荐。点击“更新推荐”，或等待每日自动检索。');return;}
   el(list,'p','zd-muted',`${report.day} · 最近 ${report.config.days} 天 · ${report.items.length} 篇候选${report.complete?'':' · 本次尚未完成'}${report.searchErrors.length?' · 部分检索失败':''}`);
   if(!report.items.length)el(list,'p','zd-empty','本次没有尚未推荐或归档的新论文。可以扩大检索天数，或减少同一行关键词。');
   for(const paper of report.items){const a=paper.assessment,recommendationDay=report.day,card=el(list,'article','zd-recommend-card');const top=el(card,'div','zd-recommend-card-top');el(top,'span','zd-recommend-topic',paper.matched.join(' / '));el(top,'span','zd-recommend-score',a?`${a.score} 关注分 · ${a.score>=service.config().minScore?'优先阅读':'扩展候选'}`:'尚未评分');
-   const h=el(card,'h3');const link=el(h,'a','',a?.titleZh||paper.title);link.href=paper.source;link.target='_blank';link.rel='noopener noreferrer';if(a)el(card,'p','zd-recommend-original',paper.title);
+   const h=el(card,'h3');const link=el(h,'a','',a?.titleZh||paper.title);link.href=paper.id?`https://www.alphaxiv.org/abs/${paper.id}`:paper.source;link.target='_blank';link.rel='noopener noreferrer';if(a)el(card,'p','zd-recommend-original',paper.title);
    el(card,'p','zd-muted',`${paper.published} · ${paper.id} · ${paper.categories.join(' / ')}`);illustration(card,paper);el(card,'p','zd-recommend-brief',a?.brief||paper.abstract);
    const reason=el(card,'div','zd-recommend-reason');el(reason,'strong','','为什么推荐');const reasonText=el(reason,'p','',a?.reason||'检索命中：'+paper.matched.join('、')+'。尚未完成 AI 解读，请先查看摘要。');if(reasonText.textContent.length>150){const expand=button(reason,'展开理由',b=>{const open=reason.classList.toggle('is-expanded');b.textContent=open?'收起理由':'展开理由';b.setAttribute('aria-expanded',String(open));},'zd-link');expand.setAttribute('aria-expanded','false');}
    if(a){const details=el(card,'details','zd-recommend-evidence');el(details,'summary','','摘要证据检查 · 评分 '+a.scores.join(' / '));for(const e of a.evidence){const row=el(details,'p');el(row,'strong','',({method:'方法',experiments:'实验',reproducibility:'复现线索'})[e.key]+' · '+(e.status==='mentioned'?'摘要有提及':'待核对'));el(row,'span','',' — '+e.note);}el(details,'p','',a.limitations);}

@@ -14,7 +14,7 @@ const {PRESETS,VERSION_LABELS,buildAgentPrompt,sendToClaudian,copyTextToClipboar
 const TYPE='zhixing-papers';
 const el=(p,t,cls,text)=>p.createEl(t,{cls,text});
 function btn(p,text,cls,fn,ico){const b=el(p,'button','zd-btn '+(cls||''));b.type='button';if(ico){const s=el(b,'span','zd-icon');setIcon(s,ico);}el(b,'span','',text);b.onclick=async()=>{if(b.disabled)return;try{await fn();}catch(e){new Notice(e.message||'操作未完成');}};return b;}
-function side(root,plugin,active){const aside=el(root,'aside','zd-side');const brand=el(aside,'div','zd-brand');const s=el(brand,'span','zd-icon');setIcon(s,'sprout');el(brand,'span','','知行之间');const nav=el(aside,'nav','zd-nav');renderNav(nav,plugin,btn,{active});el(aside,'p','zd-side-label','研究领域');for(const [title,path]of [['VLA 与具身模型','VLA MOC'],['世界模型','世界模型 MOC'],['数据采集','数据采集 MOC'],['机器人工程','机器人工程 MOC'],['Agent 与工具','Agent 学习 MOC']])btn(aside,title,'zd-topic',()=>plugin.openDirectory(path),'circle-small');}
+function side(root,plugin,active){const aside=el(root,'aside','zd-side');const brand=el(aside,'div','zd-brand');const s=el(brand,'span','zd-icon');setIcon(s,'sprout');el(brand,'span','','知行之间');const nav=el(aside,'nav','zd-nav');renderNav(nav,plugin,btn,{active});el(aside,'p','zd-side-label','研究领域');for(const [title,path]of [['VLA 与具身模型','VLA MOC'],['世界模型','世界模型 MOC'],['数据采集','数据采集 MOC'],['机器人工程','机器人工程 MOC'],['Agent 与工具','Agent 学习 MOC']])btn(aside,title,'zd-topic',()=>plugin.openDirectory(path),'circle-small');require('./theme').slot(aside);}
 module.exports=function installPapers(plugin){
  const app=plugin.app,svc=serviceFactory(plugin);plugin.paperServices=svc;
  plugin.recommendationImages=require('./recommendation-images').createImageService(plugin,{request:requestUrl,loadPdfJs});
@@ -32,9 +32,9 @@ module.exports=function installPapers(plugin){
  class PaperView extends ItemView{
   constructor(leaf){super(leaf);this.id=null;this.tab='summary';this.mode='pdf';this.page=1;this.pdfZoom=1;this.pdfTool='select';this.filter='all';this.categoryFilter='*';this.query='';this.serial=0;this.busy=false;this.cancelled=false;this.question='';this.statusText='';this.libraryMode='local';this.discoveryState={};}
   getViewType(){return TYPE;}getDisplayText(){return this.paper?this.paper.summary?.titleZh||this.paper.title:'论文库';}getIcon(){return 'graduation-cap';}getState(){return{libraryMode:this.libraryMode,id:this.id,tab:this.tab,mode:this.mode,page:this.page};}
-  async onOpen(){this.closed=false;this.contentEl.addClass('zd-view');await this.render();}
-  async onClose(){this.chatResize?.dispose();this.chatResize=null;this.closed=true;this.arxivUI?.dispose();this.arxivUI=null;this.chatUI?.dispose();this.chatUI=null;this.cancelled=true;this.chatAbort?.abort();this.serial++;this.disposeReader?.();this.contentEl.removeClass('zd-view');}
-  async setState(state={}){if(this.busy&&state.id!==this.id)return;if(state.id&&!c.ID.test(state.id))return;if(this.id!==(state.id||null)){this.statusText='';this.selection=null;}this.id=state.id||null;if(['local','arxiv','recommend'].includes(state.libraryMode))this.libraryMode=state.libraryMode;this.tab=['summary','paper'].includes(state.tab)?state.tab:'summary';this.mode=['pdf','bilingual','zh'].includes(state.mode)?state.mode:'pdf';this.page=Number.isInteger(state.page)?Math.max(1,state.page):1;await this.render();}
+  async onOpen(){this.closed=false;this.contentEl.addClass('zd-view');this.pendingInit=true;queueMicrotask(()=>{if(!this.closed&&this.pendingInit){this.pendingInit=false;void this.render();}});}
+  async onClose(){this.chatResize?.dispose();this.chatResize=null;this.closed=true;this.pendingInit=false;this.arxivUI?.dispose();this.arxivUI=null;this.chatUI?.dispose();this.chatUI=null;this.cancelled=true;this.chatAbort?.abort();this.serial++;this.disposeReader?.();this.contentEl.removeClass('zd-view');}
+  async setState(state={}){this.pendingInit=false;if(this.busy&&state.id!==this.id)return;if(state.id&&!c.ID.test(state.id))return;if(this.id!==(state.id||null)){this.statusText='';this.selection=null;}this.id=state.id||null;if(['local','arxiv','recommend'].includes(state.libraryMode))this.libraryMode=state.libraryMode;this.tab=['summary','paper'].includes(state.tab)?state.tab:'summary';this.mode=['pdf','bilingual','zh'].includes(state.mode)?state.mode:'pdf';this.page=Number.isInteger(state.page)?Math.max(1,state.page):1;void this.render();}
   async run(label,fn){if(this.busy)return;this.busy=true;this.cancelled=false;this.statusText=label;this.statusNode&&(this.statusNode.textContent=label);this.setControls();const id=this.id;try{await fn();if(!this.closed&&this.id===id){this.statusText='';await this.render();}}catch(e){this.statusText=e.message;if(!this.closed){this.statusNode&&(this.statusNode.textContent=e.message);new Notice(e.message);}}finally{this.busy=false;this.setControls();}}
   setControls(){if(!this.root)return;this.root.querySelectorAll('[data-paper-action]').forEach(e=>e.disabled=this.busy);if(this.stop)this.stop.hidden=!this.busy;const state=this.root.querySelector('.zd-paper-chat-status');if(state){state.textContent=this.busy?(this.chatStreaming?'正在生成回答…':'正在处理…'):this.statusText||'';state.setAttribute('role',this.statusText&&!this.busy?'alert':'status');}const send=this.root.querySelector('.zd-paper-send span:last-child');if(send)send.textContent=this.busy?'回答中…':'发送';}
   action(p,text,cls,fn,ico){const b=btn(p,text,cls,fn,ico);b.dataset.paperAction='';return b;}
@@ -141,7 +141,17 @@ module.exports=function installPapers(plugin){
 
  }
  plugin.registerView(TYPE,leaf=>new PaperView(leaf));
- plugin.openPapers=async(id,{libraryMode='local'}={})=>{if(id&&!c.ID.test(id))throw new Error('论文标识无效。');if(plugin.openingPapers)await plugin.openingPapers;const operation=(async()=>{let leaf=app.workspace.getLeavesOfType(TYPE)[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:TYPE});}await app.workspace.revealLeaf(leaf);if(leaf.isDeferred)await leaf.loadIfDeferred();if(leaf.view.busy&&leaf.view.id!==(id||null))throw new Error('请等待当前处理完成，或停止后续翻译。');const same=leaf.view.id===(id||null);await leaf.view.setState({id:id||null,libraryMode,...(same?{tab:leaf.view.tab,mode:leaf.view.mode,page:leaf.view.page}:{})});app.workspace.setActiveLeaf(leaf,{focus:true});return leaf;})();plugin.openingPapers=operation;try{return await operation;}finally{if(plugin.openingPapers===operation)plugin.openingPapers=null;}};
+ plugin.openPapers=async(id,{libraryMode='local'}={})=>{
+  if(id&&!c.ID.test(id))throw new Error('论文标识无效。');
+  if(plugin.navigate){
+   return plugin.navigate(TYPE,async leaf=>{
+    if(leaf.view.busy&&leaf.view.id!==(id||null))throw new Error('请等待当前处理完成，或停止后续翻译。');
+    const same=leaf.view.id===(id||null);
+    await leaf.view.setState({id:id||null,libraryMode,...(same?{tab:leaf.view.tab,mode:leaf.view.mode,page:leaf.view.page}:{})});
+   });
+  }
+  if(plugin.openingPapers)await plugin.openingPapers;const operation=(async()=>{let leaf=plugin.getWorkbenchLeaf?plugin.getWorkbenchLeaf(TYPE):(app.workspace.getLeavesOfType(TYPE)[0]||app.workspace.getLeaf('tab'));if(leaf.view?.getViewType?.()!==TYPE)await leaf.setViewState({type:TYPE,active:true});await app.workspace.revealLeaf(leaf);if(leaf.isDeferred)await leaf.loadIfDeferred();if(leaf.view.busy&&leaf.view.id!==(id||null))throw new Error('请等待当前处理完成，或停止后续翻译。');const same=leaf.view.id===(id||null);await leaf.view.setState({id:id||null,libraryMode,...(same?{tab:leaf.view.tab,mode:leaf.view.mode,page:leaf.view.page}:{})});app.workspace.setActiveLeaf(leaf,{focus:true});return leaf;})();plugin.openingPapers=operation;try{return await operation;}finally{if(plugin.openingPapers===operation)plugin.openingPapers=null;}
+ };
  plugin.openArxivSearch=async()=>{const leaf=await plugin.openPapers();leaf.view.libraryMode='arxiv';await leaf.view.render();return leaf;};
  plugin.openRecommendations=()=>plugin.openPapers(null,{libraryMode:'recommend'});
  plugin.addCommand({id:'daily-papers',name:'打开每日论文推荐',callback:()=>plugin.openRecommendations()});

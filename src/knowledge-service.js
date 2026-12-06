@@ -1,5 +1,6 @@
 'use strict';
 const c=require('./knowledge-core'),{collect}=require('./knowledge-sources');
+const {fastRead,withTimeout}=require('./fast-read');
 const fs=require('fs'),os=require('os'),path=require('path');
 function createKnowledge(plugin,svc,{now=()=>new Date(),yaml,backupRoot,writeBackup}={}){
  const vault=plugin.app.vault,listeners=new Set();let job=null,cycle=null,closed=false,progress='',error='',lastAttempt=0;
@@ -7,11 +8,11 @@ function createKnowledge(plugin,svc,{now=()=>new Date(),yaml,backupRoot,writeBac
  const root=backupRoot||path.join(os.homedir(),'.local/share/zhixing-knowledge/revisions',c.hash(vault.adapter.getBasePath()).slice(0,16));
  const backup=writeBackup||((id,value)=>{fs.mkdirSync(root,{recursive:true,mode:0o700});const target=path.join(root,id+'.json'),tmp=target+'.tmp';fs.writeFileSync(tmp,JSON.stringify(value,null,2),{mode:0o600});fs.renameSync(tmp,target);});
  const runPath=id=>{if(!/^(?:daily-\d{4}-\d{2}-\d{2}|weekly-\d{4}-W\d{2}|capture-[a-f0-9]{16})$/.test(id))throw Error('整理记录编号无效。');return`${c.ROOT}/${id}.json`;};
- async function load(id){const file=vault.getAbstractFileByPath(runPath(id));if(!file)return null;const run=JSON.parse(await vault.read(file));if(run.id!==id||run.version!==1)throw Error('整理记录格式或编号不匹配。');return run;}
+ async function load(id){const file=vault.getAbstractFileByPath(runPath(id));if(!file)return null;const run=JSON.parse(await fastRead(vault,file));if(run.id!==id||run.version!==1)throw Error('整理记录格式或编号不匹配。');return run;}
  async function save(run){check();await plugin.ensureFolders(c.ROOT);const target=runPath(run.id),file=vault.getAbstractFileByPath(target),raw=JSON.stringify(run,null,2);if(file)await vault.modify(file,raw);else await vault.create(target,raw);emit();return run;}
- async function list(){const files=vault.getFiles().filter(f=>f.path.startsWith(c.ROOT+'/')&&f.path.endsWith('.json')&&!f.path.slice(c.ROOT.length+1).includes('/'));const out=[];for(const file of files){try{const run=JSON.parse(await vault.read(file));out.push(run);}catch{}}return out.sort((a,b)=>b.created.localeCompare(a.created));}
+ async function list(){const files=vault.getFiles().filter(f=>f.path.startsWith(c.ROOT+'/')&&f.path.endsWith('.json')&&!f.path.slice(c.ROOT.length+1).includes('/'));const loaded=await Promise.all(files.map(async file=>{try{return JSON.parse(await fastRead(vault,file));}catch{return null;}}));return loaded.filter(Boolean).sort((a,b)=>b.created.localeCompare(a.created));}
  async function configure(value){const next=c.settings(value);if((next.daily||next.weekly)&&!next.since)next.since=c.local(now()).day;await plugin.transact(d=>{d.knowledge=next;});emit();}
- async function exclusive(fn){if(job)throw Error('已有知识整理或写回正在进行。');error='';job=Promise.resolve().then(fn).catch(e=>{error=e.message;throw e;}).finally(()=>{job=null;progress='';emit();});emit();return job;}
+ async function exclusive(fn){if(job)throw Error('已有知识整理或写回正在进行。');error='';job=withTimeout(Promise.resolve().then(fn),180000,'知识整理任务').catch(e=>{error=e.message;throw e;}).finally(()=>{job=null;progress='';emit();});emit();return job;}
  async function generate(kind,day=c.local(now()).day,options={}){return exclusive(async()=>{
   const p=c.period(kind,day),id=kind==='capture'?'capture-'+c.hash(JSON.stringify([options.paperId,options.selection||null,day])).slice(0,16):kind+'-'+p.key,old=await load(id);
   if(old&&!options.force&&old.status!=='error')return old;
@@ -31,7 +32,7 @@ function createKnowledge(plugin,svc,{now=()=>new Date(),yaml,backupRoot,writeBac
   run.sourceVersions={...run.sourceVersions};for(const w of run.intent.writes)if(run.sources.some(s=>s.path===w.path))run.sourceVersions[w.path]=c.hash(w.after);
   return key;
  }
- async function readText(target){const file=vault.getAbstractFileByPath(target);return file?await vault.read(file):null;}
+ async function readText(target){const file=vault.getAbstractFileByPath(target);return file?await fastRead(vault,file):null;}
  async function prepare(run,key,changes){const writes=[];for(const [target,fn]of changes){if(!(target.startsWith('wiki/')||/^projects\/个人工作台\/日记\/\d{4}-\d{2}-\d{2}\.md$/.test(target))||target.includes('..'))throw Error('写回路径无效。');const before=await readText(target),after=fn(before||'');if(after!==before)writes.push({path:target,before,after});}return{key,writes};}
  const indexChange=(target,title,summary)=>text=>{const link='[['+target.slice(0,-3)+'|'+title+']]',entry='- '+link+' — '+summary.replace(/[\r\n]/g,' ').slice(0,150),base=target.split('/').pop().slice(0,-3),registered=[...text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)].some(m=>[base,target,target.slice(0,-3)].includes(m[1]));if(!registered){const names={'VLA':'## VLA（视觉-语言-动作模型）','Data-Collection':'## 数据采集（Data Collection）','Robotics':'## 机器人工程（Robotics）','Agents':'## Agent 学习','World-Models':'## 世界模型 / WAM','Tools':'## 工具与通用技术','reviews':'## 复盘（reviews）'},section=names[target.split('/')[1]]||names.Tools;text=text.includes(section)?text.replace(section,section+'\n\n'+entry):text+'\n\n'+section+'\n\n'+entry+'\n';}return c.metadata(text,{kind:'index',day:c.local(now()).day,sources:['[[AGENTS]]'],title:'全库目录'},yaml);};
  const logChange=(run,marker,description)=>text=>c.metadata(c.appendUnique(text,marker,`${marker}\n## [${c.local(now()).day}] ingest | ${description}\n\n整理记录：[[${c.ROOT}/${run.id}.json|${run.id}]]。${run.publishMode==='auto'?'自动整理写回（未人工核验）':'手动触发写回'}；来源类型与未验证判断已保留。修改前副本位于本机知识沉淀 revisions 目录。`),{kind:'log',day:c.local(now()).day,sources:['[[AGENTS]]'],title:'知识库变更日志'},yaml);
