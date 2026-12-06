@@ -649,6 +649,32 @@ module.exports=function installNavigation(plugin){
  plugin.addCommand({id:'open-library',name:'打开知识索引',callback:()=>plugin.openDirectory('wiki/index.md')});
  plugin.addCommand({id:'open-projects',name:'打开项目空间',callback:()=>plugin.openDirectory('项目总览')});
 
+ // Keep reading/editing bar mode indicator in sync with Obsidian's live leaf mode.
+ const syncReadingMode=leaf=>{
+  const view=leaf?.view;
+  if(!view?.contentEl)return;
+  const bar=view.contentEl.querySelector(':scope > .zd-reading-bar');
+  if(!bar)return;
+  const mode=view.getMode?.()==='source'?'source':'preview';
+  view.containerEl.dataset.zdMode=mode;
+  bar.dataset.mode=mode;
+  const sw=bar.querySelector('.zd-mode-switch');
+  if(sw){
+   sw.dataset.mode=mode;
+   for(const choice of sw.querySelectorAll('.zd-mode-choice')){
+    const active=choice.dataset.modeChoice===mode;
+    choice.classList.toggle('is-active',active);
+    choice.setAttribute('aria-checked',String(active));
+   }
+  }
+  const propsBtn=bar.querySelector('.zd-props-toggle');
+  if(propsBtn){
+   const shown=view.contentEl.classList.contains('zd-show-props');
+   propsBtn.classList.toggle('is-active',shown);
+   propsBtn.setAttribute('aria-pressed',String(shown));
+  }
+ };
+
  // Apply a reading skin and persistent navigation to real Markdown leaves, without rewriting notes.
  const decorate=()=>{
   for(const leaf of app.workspace.getLeavesOfType('markdown')){
@@ -658,8 +684,17 @@ module.exports=function installNavigation(plugin){
    view.containerEl.classList.toggle('zd-reading',!!eligible);
    view.contentEl.classList.toggle('zd-reading-content',!!eligible);
    let bar=view.contentEl.querySelector(':scope > .zd-reading-bar');
-   if(!eligible){bar?.remove();view.contentEl.querySelector(':scope > .zd-reading-sidebar')?.remove();continue;}
-   if(bar?.dataset.path===file.path)continue;
+   if(!eligible){
+    delete view.containerEl.dataset.zdMode;
+    view.contentEl.classList.remove('zd-show-props');
+    bar?.remove();
+    view.contentEl.querySelector(':scope > .zd-reading-sidebar')?.remove();
+    continue;
+   }
+   if(bar?.dataset.path===file.path){
+    syncReadingMode(leaf);
+    continue;
+   }
    bar?.remove();view.contentEl.querySelector(':scope > .zd-reading-sidebar')?.remove();
 
    const daily=file.path.startsWith('projects/个人工作台/日记/');
@@ -734,10 +769,33 @@ module.exports=function installNavigation(plugin){
     select.onchange=()=>{if(select.value!=='跳转章节')(plugin.sectionNavigation=app.workspace.openLinkText(file.path+'#'+select.value,file.path,false));};
    }
 
-   btn(actions,'编辑 / 阅读','zd-link',async()=>{
+   const propsBtn=btn(actions,'属性','zd-link zd-props-toggle',()=>{
+    const shown=view.contentEl.classList.toggle('zd-show-props');
+    propsBtn.classList.toggle('is-active',shown);
+    propsBtn.setAttribute('aria-pressed',String(shown));
+   },'sliders-horizontal');
+   propsBtn.title='在编辑时显示或隐藏 YAML 属性';
+
+   const modeSwitch=el(actions,'div','zd-mode-switch');
+   modeSwitch.setAttribute('role','radiogroup');
+   modeSwitch.setAttribute('aria-label','切换阅读或编辑模式');
+   modeSwitch.title='切换阅读 / 编辑（快捷键 ⌘E）';
+   el(modeSwitch,'span','zd-mode-thumb');
+   const setMode=async target=>{
+    if(view.getMode?.()===target)return;
     app.workspace.setActiveLeaf(leaf,{focus:true});
-    await leaf.setViewState({type:'markdown',state:{...view.getState(),mode:view.getMode()==='preview'?'source':'preview'}});
-   },'pencil-line');
+    await leaf.setViewState({type:'markdown',state:{...view.getState(),mode:target}});
+    syncReadingMode(leaf);
+    if(target==='source')queueMicrotask(()=>view.editor?.focus?.());
+   };
+   const readChoice=btn(modeSwitch,'阅读','zd-mode-choice',()=>setMode('preview'),'book-open');
+   readChoice.setAttribute('role','radio');
+   readChoice.dataset.modeChoice='preview';
+   const editChoice=btn(modeSwitch,'编辑','zd-mode-choice',()=>setMode('source'),'pencil-line');
+   editChoice.setAttribute('role','radio');
+   editChoice.dataset.modeChoice='source';
+
+   syncReadingMode(leaf);
   }
  };
 
@@ -768,6 +826,9 @@ module.exports=function installNavigation(plugin){
  plugin.registerEvent(app.vault.on('rename',scheduleDirectoryRefresh));
  plugin.registerEvent(app.workspace.on('active-leaf-change',decorate));
  plugin.registerEvent(app.workspace.on('file-open',decorate));
+ plugin.registerEvent(app.workspace.on('layout-change',()=>{
+  for(const leaf of app.workspace.getLeavesOfType('markdown'))syncReadingMode(leaf);
+ }));
  plugin.registerEvent(app.metadataCache.on('changed',file=>{
   for(const leaf of app.workspace.getLeavesOfType('markdown')){
    if(leaf.view.file?.path===file.path)leaf.view.contentEl.querySelector(':scope > .zd-reading-bar')?.remove();
@@ -779,7 +840,8 @@ module.exports=function installNavigation(plugin){
    const view=leaf.view;
    if(!view?.containerEl?.removeClass||!view.contentEl?.removeClass)continue;
    view.containerEl.removeClass('zd-reading');
-   view.contentEl.removeClass('zd-reading-content');
+   delete view.containerEl.dataset.zdMode;
+   view.contentEl.removeClass('zd-reading-content','zd-show-props');
    view.contentEl.querySelector(':scope > .zd-reading-bar')?.remove();
    view.contentEl.querySelector(':scope > .zd-reading-sidebar')?.remove();
   }
