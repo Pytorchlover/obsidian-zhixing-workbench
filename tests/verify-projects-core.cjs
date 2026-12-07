@@ -96,12 +96,12 @@ const wikiOnly=collectRecentNotes(files,{scope:'wiki',limit:5});
 assert.deepEqual(wikiOnly.map(n=>n.basename),['视频示教ICL与VLA后训练对比','2026-W49 知识周复盘']);
 checks++;
 
-// 6. Relative time formatting
-const now=new Date(2026,11,6,10,30,0).getTime();
-assert.equal(formatRelativeTime(new Date(2026,11,6,4,54,0).getTime(),now),'今天 04:54');
-assert.equal(formatRelativeTime(new Date(2026,11,5,21,5,0).getTime(),now),'昨天 21:05');
-assert.equal(formatRelativeTime(new Date(2026,10,17,8,0,0).getTime(),now),'11/17');
-assert.equal(formatRelativeTime(new Date(2025,4,3,8,0,0).getTime(),now),'2025/05/03');
+// 6. Relative time formatting (Beijing Time)
+const now=Date.parse('2026-12-06T10:30:00+08:00');
+assert.equal(formatRelativeTime(Date.parse('2026-12-06T04:54:00+08:00'),now),'今天 04:54');
+assert.equal(formatRelativeTime(Date.parse('2026-12-05T21:05:00+08:00'),now),'昨天 21:05');
+assert.equal(formatRelativeTime(Date.parse('2026-11-17T08:00:00+08:00'),now),'11/17');
+assert.equal(formatRelativeTime(Date.parse('2025-05-03T08:00:00+08:00'),now),'2025/05/03');
 checks++;
 
 // 7. Note filename & subfolder sanitization

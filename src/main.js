@@ -4,11 +4,12 @@ const {Plugin, ItemView, MarkdownRenderChild, Notice, FuzzySuggestModal, PluginS
 const {TimerAlert}=require('./timer-alert');
 const {fastRead,withTimeout}=require('./fast-read');
 const {discoverProjects,collectRecentNotes,formatRelativeTime}=require('./projects-core');
+const {bjToday,bjTimeHm,bjHeadingDate,bjWeekBounds}=require('./beijing-time');
 const VIEW = 'zhixing-research-desk';
 const DAILY = 'projects/个人工作台/日记';
 const HOME = '知识库首页.md';
 const defaults = () => ({durations:{focus:25,short:5,long:15},openOnStartup:true,timerSound:true,pendingTimerAlert:null,pinnedProjects:[],timer:{phase:'focus',state:'idle',remainingMs:1500000,totalMs:1500000,endsAt:null,id:null,label:''}});
-const today = () => moment().format('YYYY-MM-DD');
+const today = () => bjToday();
 const safeText = value => String(value || '').replace(/<!--[^]*?-->/g,'').replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g,'$2').replace(/\[\[([^\]]+)\]\]/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*`]/g,'');
 const el = (parent,tag,cls,text) => parent.createEl(tag,{cls,text});
 function icon(parent,name){const s=el(parent,'span','zd-icon');setIcon(s,name);return s;}
@@ -93,10 +94,10 @@ class Desk{
   async refresh(){
     const request=++this.requestId;try{
       const all=await this.plugin.getTasks();if(this.disposed||request!==this.requestId)return;
-      this.date.textContent=moment().format('YYYY 年 M 月 D 日 · dddd');
-      const day=today(),weekEnd=moment().endOf('isoWeek').format('YYYY-MM-DD');
+      this.date.textContent=bjHeadingDate();
+      const day=today(),{start:weekStart,end:weekEnd}=bjWeekBounds();
       const todayTasks=all.filter(t=>!t.done&&((t.due&&t.due<=day)||(!t.due&&t.path===`${DAILY}/${day}.md`)||/(?:^|\s)#(?:today|今日)(?:\s|$)/.test(t.raw)));
-      const lists={today:todayTasks,all:all.filter(t=>!t.done),done:all.filter(t=>t.done),week:all.filter(t=>!t.done&&((t.due&&t.due<=weekEnd)||!t.due&&t.path.startsWith(DAILY+'/')&&t.path.slice(-13,-3)>=moment().startOf('isoWeek').format('YYYY-MM-DD')&&t.path.slice(-13,-3)<=weekEnd))};
+      const lists={today:todayTasks,all:all.filter(t=>!t.done),done:all.filter(t=>t.done),week:all.filter(t=>!t.done&&((t.due&&t.due<=weekEnd)||!t.due&&t.path.startsWith(DAILY+'/')&&t.path.slice(-13,-3)>=weekStart&&t.path.slice(-13,-3)<=weekEnd))};
       this.summary.textContent=`${todayTasks.length} 项今日待办`;
       for(const [id,b] of Object.entries(this.tabs)){b.classList.toggle('is-active',id===this.tab);b.setAttribute('aria-selected',String(id===this.tab));b.querySelector('span').textContent=({today:'今天',all:'待完成',done:'已完成',week:'本周'})[id]+` · ${lists[id].length}`;}
       this.taskList.empty();const visible=lists[this.tab];
@@ -393,7 +394,7 @@ module.exports=class ResearchDesk extends Plugin{
     if(this.finishing||this.data.timer.state!=='running'||this.remaining()>0)return;
     this.finishing=true;for(const d of this.desks)d.updateTimer();
     try{await this.transact(async d=>{const t=d.timer;if(t.state!=='running'||t.endsAt>Date.now())return;
-      if(t.phase==='focus'){const completed=moment(t.endsAt),day=completed.format('YYYY-MM-DD'),file=await this.ensureDaily(day);const marker=`<!-- zhixing-session:${t.id} -->`;const label=(t.label||'自由专注').replace(/[\r\n]/g,' ');const line=`- ${completed.format('HH:mm')} · 专注 ${Math.round(t.totalMs/60000)} 分钟 · ${label} ${marker}`;await this.app.vault.process(file,data=>data.includes(marker)?data:appendSection(data,'专注记录',line));}
+      if(t.phase==='focus'){const day=bjToday(t.endsAt),file=await this.ensureDaily(day);const marker=`<!-- zhixing-session:${t.id} -->`;const label=(t.label||'自由专注').replace(/[\r\n]/g,' ');const line=`- ${bjTimeHm(t.endsAt)} · 专注 ${Math.round(t.totalMs/60000)} 分钟 · ${label} ${marker}`;await this.app.vault.process(file,data=>data.includes(marker)?data:appendSection(data,'专注记录',line));}
       d.pendingTimerAlert={id:t.id,phase:t.phase,label:t.label,totalMs:t.totalMs,completedAt:t.endsAt};
       t.phase=t.phase==='focus'?'short':'focus';t.state='idle';t.remainingMs=t.totalMs=d.durations[t.phase]*60000;t.endsAt=null;t.id=null;
     });this.timerError='';this.nextRetry=0;if(this.data.pendingTimerAlert)this.timerAlert.show(this.data.pendingTimerAlert);}

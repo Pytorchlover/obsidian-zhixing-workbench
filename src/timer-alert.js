@@ -1,4 +1,5 @@
 'use strict';
+const {bjTimeHm}=require('./beijing-time');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const actions = new Set(['start','extend','dismiss']);
 function markup(alert, dark) {
@@ -6,7 +7,7 @@ function markup(alert, dark) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>
   :root{color-scheme:${dark?'dark':'light'};font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:${dark?'#111111':'#f6f6f6'};color:${dark?'#f3f3f3':'#171717'}}*{box-sizing:border-box}body{margin:0;padding:28px 30px}small{color:${dark?'#a3a3a3':'#5a5a5a'};letter-spacing:2px;font-size:11px}h1{font-size:25px;font-weight:600;margin:18px 0 12px}p{font-size:14px;line-height:1.7;margin:0;overflow-wrap:anywhere}.task{max-height:78px;overflow:auto;color:${dark?'#f3f3f3':'#171717'}}.meta{margin-top:12px;color:${dark?'#a3a3a3':'#5a5a5a'};font-size:12px}.buttons{display:flex;gap:8px;margin-top:25px;flex-wrap:wrap}a{font-size:13px;text-decoration:none;color:inherit;border:1px solid ${dark?'#3d3d3d':'#d0d0d0'};border-radius:9px;padding:10px 15px}a.primary{background:${dark?'#f3f3f3':'#171717'};color:${dark?'#111111':'#ffffff'};border-color:transparent}a:focus-visible{outline:2px solid ${dark?'#f3f3f3':'#171717'};outline-offset:3px}</style></head><body>
   <small>知行之间 · ${focus?'专注完成':'休息结束'}</small><h1>${focus?'这一段，完成了。':'休息好了，再出发。'}</h1>
-  <p class="task">${escape(alert.label||'自由专注')}</p><p class="meta">${focus?'本轮专注':'本轮休息'} ${Math.round(alert.totalMs/60000)} 分钟 · ${escape(new Date(alert.completedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))} 结束</p>
+  <p class="task">${escape(alert.label||'自由专注')}</p><p class="meta">${focus?'本轮专注':'本轮休息'} ${Math.round(alert.totalMs/60000)} 分钟 · ${escape(bjTimeHm(alert.completedAt))} 结束</p>
   <div class="buttons"><a class="primary" href="zhixing-timer://start">${focus?'开始休息':'开始专注'}</a>${focus?'<a href="zhixing-timer://extend">再专注 5 分钟</a>':''}<a href="zhixing-timer://dismiss">关闭</a></div></body></html>`;
 }
 class TimerAlert {

@@ -14,7 +14,7 @@ module.exports=function mountRecommendations(host,{plugin,svc}){
  const label=(text,tag='input')=>{const l=el(form,'label','zd-recommend-field',text),input=el(l,tag);input.setAttribute('aria-label',text);return input;};
  const keywords=label('检索关键词（每行一个主题；空格连接的词需同时出现）','textarea');keywords.rows=6;keywords.value=cfg.keywords.join('\n');
  const categories=label('arXiv 分类（逗号分隔；留空检索全部领域）');categories.value=cfg.categories.join(', ');
- const nums={};for(const [key,text,min,max] of [['hour','每天更新时间（本机整点）',0,23],['days','检索最近多少天',1,90],['limit','每日最多解读篇数',1,12],['minScore','优先推荐分数线',0,100]]){const i=label(text);i.type='number';i.min=min;i.max=max;i.value=cfg[key];nums[key]=i;}
+ const nums={};for(const [key,text,min,max] of [['hour','每天更新时间（北京时间整点）',0,23],['days','检索最近多少天',1,90],['limit','每日最多解读篇数',1,12],['minScore','优先推荐分数线',0,100]]){const i=label(text);i.type='number';i.min=min;i.max=max;i.value=cfg[key];nums[key]=i;}
  const enabled=label('每日自动更新');enabled.type='checkbox';enabled.checked=cfg.enabled;
  const ai=label('使用已配置的 MiniMax 解读与评分');ai.type='checkbox';ai.checked=cfg.ai;
  const wechatEnabled=label('同时同步 ZLZCHAT 具身公众号订阅（具身智能之心 / 具身纪元 / 天南具身公园等）');wechatEnabled.type='checkbox';wechatEnabled.checked=Boolean(cfg.wechatEnabled);

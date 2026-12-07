@@ -1,4 +1,5 @@
 'use strict';
+const {bjTimeHms}=require('./beijing-time');
 const {execFile}=require('child_process');
 const fs=require('fs');
 const os=require('os');
@@ -43,8 +44,7 @@ const REMOTE_CMD=[
 ].join(' ');
 
 function formatHms(ts=Date.now()){
- const d=new Date(ts);
- return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+ return bjTimeHms(ts);
 }
 
 function parseIntSafe(raw,def=0){

@@ -1,4 +1,5 @@
 'use strict';
+const {bjRelativeTime}=require('./beijing-time');
 
 const PROJECT_LABELS={
  'Ego项目':['Ego 数据采集','多相机 · 同步与质量控制'],
@@ -213,17 +214,7 @@ function collectRecentNotes(files,{getFrontmatter=()=>null,scope='all',limit=6}=
 }
 
 function formatRelativeTime(mtime,now=Date.now()){
- const ts=Number(mtime||0);
- if(!ts)return '';
- const d=new Date(ts),ref=new Date(now);
- const pad=n=>String(n).padStart(2,'0');
- const hm=`${pad(d.getHours())}:${pad(d.getMinutes())}`;
- const dayKey=x=>`${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
- if(dayKey(d)===dayKey(ref))return `今天 ${hm}`;
- const yesterday=new Date(ref.getFullYear(),ref.getMonth(),ref.getDate()-1);
- if(dayKey(d)===dayKey(yesterday))return `昨天 ${hm}`;
- if(d.getFullYear()===ref.getFullYear())return `${pad(d.getMonth()+1)}/${pad(d.getDate())}`;
- return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`;
+ return bjRelativeTime(mtime,now);
 }
 
 function sanitizeNoteName(raw){

@@ -3,6 +3,7 @@ const {execFile}=require('child_process');
 const {ItemView,Notice,MarkdownRenderer,Component,setIcon}=require('obsidian');
 const {renderNav}=require('./sidebar-nav');
 const {arxivId}=require('./paper-core');
+const {bjDateTime,bjIsoDay,bjIsoTime}=require('./beijing-time');
 
 const FEED_VIEW_TYPE='zhixing-embodied-feed';
 const CACHE_PATH='projects/个人工作台/具身精选缓存.json';
@@ -169,7 +170,7 @@ function createEmbodiedFeedService(plugin,{sshCall=callHubOverSsh}={}){
     digests:digestsRes.digests||[],
     feeds:feedsRes.feeds||[],
     settings:settingsRes.settings||{},
-    updatedAt:new Date().toLocaleString('zh-CN',{hour12:false}),
+    updatedAt:bjDateTime(),
     offline:false,
     error:''
    };
@@ -356,12 +357,8 @@ class EmbodiedFeedView extends ItemView{
  renderItemsList(allItems,mode){
   const isWechat=mode==='wechat';
   const base=allItems.filter(it=>isWechat?it.source_type==='wechat':(it.source_type!=='obsidian'&&(this.includeFiltered||Number(it.kept)===1)));
-  const getDay=it=>(it.published_at||it.collected_at||'').slice(0,10)||'未知日期';
-  const getTimeLabel=it=>{
-   const raw=it.published_at||it.collected_at||'';
-   const m=raw.match(/T(\d{2}:\d{2})/);
-   return m?m[1]:raw.slice(5,10)||'--:--';
-  };
+  const getDay=it=>bjIsoDay(it.published_at||it.collected_at||'');
+  const getTimeLabel=it=>bjIsoTime(it.published_at||it.collected_at||'');
 
   const tools=el(this.body,'div','zd-directory-tools');
   const searchLab=el(tools,'label','zd-library-search');

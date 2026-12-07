@@ -2,6 +2,7 @@
 const {createHash}=require('crypto');
 const {baseId}=require('./arxiv');
 const {fastRead}=require('./fast-read');
+const {bjToday,bjDayAndHour,bjShiftDay}=require('./beijing-time');
 const rubric=require('./recommendation-rubric.json');
 const ROOT='projects/个人工作台/每日推荐';
 const DEFAULT_WECHAT_FEEDS=[
@@ -11,7 +12,7 @@ const DEFAULT_WECHAT_FEEDS=[
  {name:'human five',feedId:'063717679022433a9fc8253e00bb4e4e'}
 ];
 const defaults=()=>({enabled:true,hour:8,days:14,limit:6,minScore:60,ai:true,wechatEnabled:false,wechatBaseUrl:'http://127.0.0.1:10082',categories:['cs.RO','cs.CV','cs.LG'],keywords:['egocentric hand reconstruction','hand object reconstruction','robot data curation','robot data quality','egocentric dataset','robot data processing']});
-const dayOf=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+const dayOf=date=>bjToday(date);
 function settings(value={}){
  const d={...defaults(),...value};
  if(!Number.isInteger(d.hour)||d.hour<0||d.hour>23||!Number.isInteger(d.days)||d.days<1||d.days>90||!Number.isInteger(d.limit)||d.limit<1||d.limit>12||!Number.isInteger(d.minScore)||d.minScore<0||d.minScore>100)throw Error('时间、天数、篇数或评分范围无效。');
@@ -21,7 +22,7 @@ function settings(value={}){
 }
 const fingerprint=(paper,config)=>createHash('sha256').update(JSON.stringify([baseId(paper.id),paper.updated,paper.abstract,rubric.version,config.keywords])).digest('hex');
 function candidates(results,config,now=new Date(),excluded=new Set()){
- const cutoff=new Date(now);cutoff.setDate(cutoff.getDate()-config.days);const since=dayOf(cutoff),pool=new Map();
+ const since=bjShiftDay(dayOf(now),-config.days),pool=new Map();
  for(const {keyword,items} of results)for(const p of items){if(!p.published||p.published<since||!baseId(p.id)||excluded.has(baseId(p.id)))continue;const key=baseId(p.id);if(!pool.has(key))pool.set(key,{...p,matched:[]});pool.get(key).matched.push(keyword);}
  // Round-robin across interests prevents a prolific topic from filling the whole budget.
  const out=[],seen=new Set();for(let n=0;n<20;n++)for(const group of results){const p=group.items.filter(x=>pool.has(baseId(x.id)))[n];if(p&&!seen.has(baseId(p.id))){seen.add(baseId(p.id));out.push(pool.get(baseId(p.id)));}}
@@ -42,12 +43,12 @@ function createRecommendations(plugin,svc,{now=()=>new Date()}={}){
  async function save(report){if(closed)return;await plugin.ensureFolders(ROOT);const path=`${ROOT}/${report.day}.json`,file=vault.getAbstractFileByPath(path),raw=JSON.stringify(report,null,2);if(file)await vault.modify(file,raw);else await vault.create(path,raw);emit();}
  async function perform(){
   const cfg=config(),date=now(),day=dayOf(date),previous=await latest(),report={version:1,day,created:date.toISOString(),config:cfg,rubric:rubric.version,items:[],searchErrors:[],complete:false};lastAttempt=date.getTime();error='';
-  const cutoff=new Date(date);cutoff.setDate(cutoff.getDate()-cfg.days);const results=[];
-  for(const keyword of cfg.keywords){if(closed)throw Error('插件已关闭。');progress='检索领域 · '+keyword;emit();try{const r=await svc.searchArxiv({query:keyword,sort:'submittedDate',since:dayOf(cutoff),categories:cfg.categories,size:20});results.push({keyword,items:r.items});}catch(e){report.searchErrors.push({keyword,error:e.message});}}
+  const since=bjShiftDay(day,-cfg.days),results=[];
+  for(const keyword of cfg.keywords){if(closed)throw Error('插件已关闭。');progress='检索领域 · '+keyword;emit();try{const r=await svc.searchArxiv({query:keyword,sort:'submittedDate',since,categories:cfg.categories,size:20});results.push({keyword,items:r.items});}catch(e){report.searchErrors.push({keyword,error:e.message});}}
   if(!results.length)throw Error('arXiv 检索全部失败，保留上次推荐；请稍后重试。');
   const cache=new Map((previous?.items||[]).map(p=>[p.fingerprint,p]));
   const excluded=new Set((await svc.list?.()||[]).map(p=>baseId(p.arxivId||p.source)).filter(Boolean));
-  const history=vault.getFiles().filter(f=>f.path.startsWith(ROOT+'/')&&/[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$/.test(f.path)&&f.path.slice(-15,-5)<day&&f.path.slice(-15,-5)>=dayOf(cutoff));
+  const history=vault.getFiles().filter(f=>f.path.startsWith(ROOT+'/')&&/[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$/.test(f.path)&&f.path.slice(-15,-5)<day&&f.path.slice(-15,-5)>=since);
   for(const file of history){try{const old=JSON.parse(await fastRead(vault,file,{timeoutMs:3000}));for(const p of old.items||[])if(p.assessment||!cfg.ai)excluded.add(baseId(p.id));}catch{}}
   const selected=candidates(results,cfg,date,excluded);
   for(const p of selected){
@@ -65,7 +66,7 @@ function createRecommendations(plugin,svc,{now=()=>new Date()}={}){
   report.items.sort((a,b)=>(b.assessment?.score??-1)-(a.assessment?.score??-1));report.complete=true;report.finished=now().toISOString();await save(report);void plugin.recommendationImages?.prefetch(report.items);progress='';if(report.searchErrors.length)error=`${report.searchErrors.length} 个关键词检索失败，结果为部分结果，可手动重试。`;emit();return report;
  }
  async function refresh(){if(job)return job;job=require('./fast-read').withTimeout(perform(),180000,'每日推荐刷新').catch(e=>{error=e.message;throw e;}).finally(()=>{job=null;progress='';emit();});emit();return job;}
- async function tick(){if(closed||job)return;const cfg=config(),date=now();if(!cfg.enabled||date.getHours()<cfg.hour||date.getTime()-lastAttempt<3600000)return;const report=await read(dayOf(date));if(report?.complete&&!report.searchErrors.length&&!report.items.some(p=>p.analysisError)&&JSON.stringify(report.config)===JSON.stringify(cfg))return;await refresh();}
+ async function tick(){if(closed||job)return;const cfg=config(),date=now(),{day,hour}=bjDayAndHour(date);if(!cfg.enabled||hour<cfg.hour||date.getTime()-lastAttempt<3600000)return;const report=await read(day);if(report?.complete&&!report.searchErrors.length&&!report.items.some(p=>p.analysisError)&&JSON.stringify(report.config)===JSON.stringify(cfg))return;await refresh();}
  async function configure(value){const next=settings(value);await plugin.transact(d=>{d.recommendations=next;});emit();}
  plugin.register(()=>{closed=true;listeners.clear();});
  return{config,configure,latest,refresh,tick,state:()=>({busy:!!job,progress,error}),subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};

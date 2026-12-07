@@ -10,7 +10,8 @@ const {
  sanitizeSubfolder,
  resolveVaultFileHref
 }=require('./projects-core');
-const {ItemView,Modal,Notice,setIcon,moment}=require('obsidian');
+const {ItemView,Modal,Notice,setIcon}=require('obsidian');
+const {bjToday,bjShiftDay}=require('./beijing-time');
 
 const TYPE='zhixing-navigation';
 const LABELS={
@@ -92,7 +93,7 @@ class NewProjectNoteModal extends Modal{
      throw new Error('同名笔记已存在，请换一个标题。');
     }
     await this.plugin.ensureFolders(folderPath);
-    const day=moment().format('YYYY-MM-DD');
+    const day=bjToday();
     const content=`---\nstatus: active\ntype: project-note\ntags: [project]\ncreated: ${day}\nupdated: ${day}\nsources: []\n---\n\n# ${name}\n\n`;
     const file=await this.app.vault.create(fullPath,content);
     this.close();
@@ -734,7 +735,7 @@ module.exports=function installNavigation(plugin){
    const actions=el(bar,'div','zd-reading-actions');
    if(daily){
     for(const [n,ico] of [[-1,'chevron-left'],[1,'chevron-right']]){
-     const b=btn(actions,'','zd-link',async()=>{const d=moment(file.basename,'YYYY-MM-DD',true).add(n,'day').format('YYYY-MM-DD');await plugin.openNote((await plugin.ensureDaily(d)).path);},ico);
+     const b=btn(actions,'','zd-link',async()=>{const d=bjShiftDay(file.basename,n);await plugin.openNote((await plugin.ensureDaily(d)).path);},ico);
      b.setAttribute('aria-label',n<0?'前一天':'后一天');
     }
    }

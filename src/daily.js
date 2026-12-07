@@ -3,6 +3,7 @@ const {renderNav}=require('./sidebar-nav');
 const {ItemView,Modal,Notice,Setting,setIcon,moment,requestUrl}=require('obsidian');
 const core=require('./daily-core');
 const {fastRead}=require('./fast-read');
+const {bjToday,bjTimeHm,bjShiftDay}=require('./beijing-time');
 const TYPE='zhixing-daily',FOLDER='projects/个人工作台/日记';
 const el=(p,t,c,text)=>p.createEl(t,{cls:c,text});
 function button(p,text,cls,fn,icon){const b=el(p,'button','zd-btn '+(cls||''));b.type='button';if(icon){const s=el(b,'span','zd-icon');setIcon(s,icon);}el(b,'span','',text);b.onclick=async()=>{if(b.disabled)return;try{await fn();}catch(e){new Notice(e.message||'操作未完成');}};return b;}
@@ -30,9 +31,9 @@ module.exports=function installDaily(plugin){
  plugin.openAISettings=()=>{plugin.dailySettingsModal=new AISettings(app);plugin.dailySettingsModal.open();return plugin.dailySettingsModal;};
  plugin.register(()=>plugin.dailySettingsModal?.close());
  class DailyView extends ItemView{
-  constructor(leaf){super(leaf);this.day=moment().format('YYYY-MM-DD');this.busy=false;this.closed=false;this.revision=0;}
+  constructor(leaf){super(leaf);this.day=bjToday();this.busy=false;this.closed=false;this.revision=0;}
   getViewType(){return TYPE;}getDisplayText(){return '每日记录 · '+this.day;}getIcon(){return 'calendar-days';}getState(){return{day:this.day};}
-  async setState(state){this.pendingInit=false;const day=state?.day||moment().format('YYYY-MM-DD');if(!core.validDay(day))throw new Error('请选择有效日期。');if(this.busy&&day!==this.day)return;if(this.root&&day===this.day)return;this.day=day;void this.render();}
+  async setState(state){this.pendingInit=false;const day=state?.day||bjToday();if(!core.validDay(day))throw new Error('请选择有效日期。');if(this.busy&&day!==this.day)return;if(this.root&&day===this.day)return;this.day=day;void this.render();}
   async onOpen(){this.closed=false;this.contentEl.addClass('zd-view');this.pendingInit=true;queueMicrotask(()=>{if(!this.closed&&this.pendingInit){this.pendingInit=false;void this.render();}});}
   async onClose(){this.closed=true;this.pendingInit=false;this.revision++;this.contentEl.removeClass('zd-view');}
   persist(){try{needStore().setDraft(this.day,this.draft);this.draftStatus.textContent='草稿已保存';this.localError='';return true;}catch(e){this.localError=e.message;this.draftStatus.textContent='草稿未保存';this.message.textContent=e.message;return false;}}
@@ -50,7 +51,7 @@ module.exports=function installDaily(plugin){
   }
   updateKey(){if(this.keyButton)this.keyButton.querySelector('span:last-child').textContent=plugin.dailyServices.hasKey()?'MiniMax · 已配置':'MiniMax · 未配置';this.updateAction();}
   updateAction(){if(!this.aiButton)return;this.aiButton.disabled=this.busy||!this.draft.raw.trim();this.rawSave.disabled=this.busy||!this.draft.raw.trim();this.aiButton.querySelector('span:last-child').textContent=this.busy?'正在整理…':plugin.dailyServices.hasKey()?'AI 整理':'配置 AI';}
-  async moveDay(n){if(this.busy)throw new Error('请等待当前操作完成。');await plugin.openDaily(moment(this.day).add(n,'day').format('YYYY-MM-DD'));}
+  async moveDay(n){if(this.busy)throw new Error('请等待当前操作完成。');await plugin.openDaily(bjShiftDay(this.day,n));}
   async openSource(line){const file=await plugin.ensureDaily(this.day);return plugin.openNote(file.path,line,true);}
   setBusy(value){this.busy=value;this.input.readOnly=value;this.aiButton.disabled=value;this.aiButton.querySelector('span:last-child').textContent=value?'正在整理…':'AI 整理';this.rawSave.disabled=value;this.dateInput.disabled=value;for(const b of [...this.modeButtons,...this.dayButtons])b.disabled=value;this.preview.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=value);this.updateAction();}
   async organize(){if(this.busy)return;if(!this.draft.raw.trim()){this.message.textContent='先输入一段记录。';this.input.focus();return;}if(!plugin.dailyServices.hasKey()){this.message.textContent='配置国区 MiniMax 密钥后，即可整理；也可以先保存原文。';plugin.openAISettings();return;}if(!this.persist())return;
@@ -70,7 +71,7 @@ module.exports=function installDaily(plugin){
   }
   editResult(){const view=this;class Edit extends Modal{onOpen(){this.modalEl.addClass('zd-daily-modal');el(this.contentEl,'h2','','编辑整理结果');const fields={};for(const [key,label,value]of [['title','标题',view.draft.result.title],['points','记录要点（每行一条）',view.draft.result.points.join('\n')],['questions','疑问与待验证（每行一条）',view.draft.result.questions.join('\n')],['tasks','下一步（每行一条）',view.draft.result.tasks.join('\n')]]){const lab=el(this.contentEl,'label','zd-edit-label',label),area=el(lab,'textarea','zd-edit-area');area.value=value;area.rows=key==='title'?1:3;area.setAttribute('aria-label',label);fields[key]=area;}const message=el(this.contentEl,'p');new Setting(this.contentEl).addButton(b=>b.setButtonText('完成编辑').setCta().onClick(()=>{try{const value=Object.fromEntries(Object.entries(fields).map(([k,e])=>[k,k==='title'?e.value:e.value.split('\n').map(x=>x.trim()).filter(Boolean)]));view.draft.result=core.normalizeResult(value);view.draft.selected=view.draft.result.tasks.map((_,i)=>i);view.draft.dates={};view.persist();view.drawResult();this.close();}catch(e){message.textContent=e.message;}})).addButton(b=>b.setButtonText('取消').onClick(()=>this.close()));}onClose(){this.contentEl.empty();}}new Edit(app).open();}
   async save(withResult){if(this.busy)return;if(!this.draft.raw.trim()){this.message.textContent='先输入一段记录。';return;}if(withResult&&!this.currentResult()){this.message.textContent='请重新整理当前原文。';return;}if(!this.persist())return;
-   this.setBusy(true);this.aiButton.querySelector('span:last-child').textContent='正在保存…';const day=this.day,snapshot=structuredClone(this.draft);if(!withResult)snapshot.result=null;snapshot.time=snapshot.time||moment().format('HH:mm');this.draft.time=snapshot.time;
+   this.setBusy(true);this.aiButton.querySelector('span:last-child').textContent='正在保存…';const day=this.day,snapshot=structuredClone(this.draft);if(!withResult)snapshot.result=null;snapshot.time=snapshot.time||bjTimeHm();this.draft.time=snapshot.time;
    try{const saved=await plugin.dailyServices.save(day,snapshot);try{needStore().clearDraft(day,snapshot.id);}catch{this.message.textContent='笔记已保存，但草稿未能清除；再次保存不会重复写入。';await this.loadRecords();return;}this.draft=core.freshDraft();this.draft.kind=snapshot.kind;this.input.value='';this.count.textContent='0 字';this.drawResult();this.draftStatus.textContent='笔记已保存';this.message.textContent=saved.duplicate?'此记录已保存，没有重复追加。':'已保存原文'+(withResult?'、整理结果与所选待办。':'。');await this.loadRecords();for(const desk of plugin.desks)desk.refresh();}
    catch(e){this.message.textContent='未能保存到笔记，草稿已保留。'+(e.message||'请重试。');}
    finally{this.setBusy(false);}
@@ -78,7 +79,7 @@ module.exports=function installDaily(plugin){
   async loadRecords(){if(!this.records)return;const day=this.day,revision=this.revision,file=app.vault.getAbstractFileByPath(`${FOLDER}/${day}.md`);let content='';try{content=file?await fastRead(app.vault,file,{timeoutMs:3000}):'';}catch(e){if(this.closed||revision!==this.revision)return;this.records.empty();el(this.records,'p','zd-error','读取当天记录失败：'+(e?.message||'未知错误'));button(this.records,'重新读取','zd-link',()=>this.loadRecords(),'refresh-cw');return;}if(this.closed||revision!==this.revision)return;this.records.empty();const entries=[...content.matchAll(/<!-- zhixing-entry:([a-f0-9-]+) -->\n### ([^\n]+)\n([^\n]*)/g)].reverse();if(!entries.length){el(this.records,'p','zd-muted',content?'当天笔记已存在，可点击「查看原笔记」阅读完整内容。':'从一段随手记录开始，原文与整理结果会一起留下。');return;}for(const entry of entries){const row=el(this.records,'div','zd-daily-entry');const i=entry[2].indexOf(' · ');el(row,'time','',entry[2].slice(0,i));const copy=el(row,'div');button(copy,entry[2].slice(i+3).replace(/\\([\\`*_{}\[\]<>#!|])/g,'$1'),'zd-daily-entry-title',()=>this.openSource(content.slice(0,entry.index).split('\n').length));el(copy,'p','zd-muted',entry[3]);}}
  }
  plugin.registerView(TYPE,leaf=>new DailyView(leaf));
- plugin.openDaily=async(day=moment().format('YYYY-MM-DD'))=>{
+ plugin.openDaily=async(day=bjToday())=>{
   if(!core.validDay(day))throw new Error('请选择有效日期。');
   if(plugin.navigate){
    return plugin.navigate(TYPE,async leaf=>{
