@@ -537,15 +537,15 @@ body[data-zd-theme="dark"] .zd,body[data-zd-theme="dark"] .zd-reading,body[data-
 @media(prefers-reduced-motion:reduce){.zd-mode-thumb,.zd .zd-mode-choice{transition:none!important}}
 
 /* Paper reader Claudian shell controls */
-.zd-aui-engine-switch{display:inline-flex;padding:2px;border-radius:999px;background:var(--zd-theme-soft);border:1px solid var(--zd-theme-line);gap:2px}
-.zd-aui-engine-switch button{appearance:none;border:0;background:transparent;color:var(--zd-theme-muted);font-size:11px;font-weight:500;padding:3px 9px;border-radius:999px;cursor:pointer;line-height:1.4;transition:background-color 160ms ease-out,color 160ms ease-out}
-.zd-aui-engine-switch button:hover{color:var(--zd-theme-ink)}
-.zd-aui-engine-switch button.is-active{background:var(--zd-theme-action);color:var(--zd-theme-action-text);font-weight:600}
+.zd-aui-engine-switch{display:inline-flex;padding:2px;border-radius:999px;background:var(--zd-theme-soft);border:1px solid var(--zd-theme-line);gap:2px;flex-shrink:0}
+.zd .zd-aui-engine-switch button{appearance:none;border:0;background:transparent;box-shadow:none;color:var(--zd-theme-muted);font-size:11px;font-weight:500;padding:3px 9px;height:auto;min-height:24px;border-radius:999px;cursor:pointer;line-height:1.4;transition:background-color 160ms ease-out,color 160ms ease-out}
+.zd .zd-aui-engine-switch button:hover{background:transparent;color:var(--zd-theme-ink)}
+.zd .zd-aui-engine-switch button.is-active{background:var(--zd-theme-action);color:var(--zd-theme-action-text);font-weight:600}
 .zd-aui-claudian-bar{display:flex;align-items:center;gap:6px;padding:8px 14px;border-bottom:1px solid var(--zd-line);background:color-mix(in srgb,var(--zd-theme-accent) 4%,var(--zd-theme-panel));font-size:12px}
-.zd-aui-claudian-select{flex:1;min-width:0;height:28px;font-size:12px;padding:2px 8px;border-radius:6px;border:1px solid var(--zd-theme-border);background:var(--zd-theme-panel);color:var(--zd-theme-ink)}
-.zd-aui-mini-btn{appearance:none;border:1px solid var(--zd-theme-border);background:var(--zd-theme-panel);color:var(--zd-theme-muted);border-radius:6px;padding:3px 7px;font-size:11px;line-height:1.4;cursor:pointer;white-space:nowrap;flex-shrink:0}
-.zd-aui-mini-btn:hover{color:var(--zd-theme-accent-hover);border-color:var(--zd-theme-accent)}
+.zd .zd-aui-claudian-select{flex:1;min-width:0;height:28px;font-size:12px;padding:2px 8px;border-radius:6px;border:1px solid var(--zd-theme-border);background:var(--zd-theme-panel);color:var(--zd-theme-ink);box-shadow:none}
+.zd .zd-aui-mini-btn{appearance:none;border:1px solid var(--zd-theme-border);background:var(--zd-theme-panel);box-shadow:none;color:var(--zd-theme-muted);border-radius:6px;padding:3px 8px;height:28px;min-height:28px;font-size:11px;line-height:1.4;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.zd .zd-aui-mini-btn:hover{background:var(--zd-theme-hover);color:var(--zd-theme-accent-hover);border-color:var(--zd-theme-accent)}
 .zd-aui-claudian-hint{color:var(--zd-theme-muted);font-size:12px;line-height:1.5;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.zd-aui-mini-link{appearance:none;border:0;background:transparent;color:var(--zd-theme-accent);font-size:12px;cursor:pointer;padding:0;text-decoration:underline}
+.zd .zd-aui-mini-link{appearance:none;border:0;background:transparent;box-shadow:none;color:var(--zd-theme-accent);font-size:12px;cursor:pointer;padding:0;text-decoration:underline}
 .zd-aui-quick-prompts{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:8px}
 .zd-aui-approval{margin-top:8px}
