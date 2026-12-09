@@ -10,6 +10,7 @@ const {
  revealClaudianPanel,
  sendToClaudian
 }=require('../src/paper-agent-bridge');
+const {isSendKeyEvent,formatSnippet}=require('../src/claudian-pdf-chip');
 
 let count=0;
 const test=async(name,fn)=>{await fn();count++;};
@@ -334,6 +335,16 @@ const samplePaper={
   };
   await assert.rejects(()=>streamClaudianChat({app,sessionId:'sess-abort',prompt:'test',timeoutMs:2000,signal:controller.signal}),e=>e.name==='AbortError');
   assert.equal(interrupted,true);
+ });
+
+ await test('claudian-pdf-chip respects Enter/Cmd+Enter send rules and IME composition',()=>{
+  assert.equal(isSendKeyEvent({key:'Enter',isComposing:false,shiftKey:false,metaKey:false,ctrlKey:false,altKey:false},false),true);
+  assert.equal(isSendKeyEvent({key:'Enter',isComposing:true,shiftKey:false,metaKey:false,ctrlKey:false,altKey:false},false),false);
+  assert.equal(isSendKeyEvent({key:'Enter',isComposing:false,shiftKey:true,metaKey:false,ctrlKey:false,altKey:false},false),false);
+  assert.equal(isSendKeyEvent({key:'Enter',isComposing:false,shiftKey:false,metaKey:false,ctrlKey:false,altKey:false},true),false);
+  assert.equal(isSendKeyEvent({key:'Enter',isComposing:false,shiftKey:false,metaKey:true,ctrlKey:false,altKey:false},true),true);
+  assert.equal(formatSnippet('  hello   world  ',20),'hello world');
+  assert.equal(formatSnippet('a'.repeat(30),10),'aaaaaaaaa…');
  });
 
  console.log(`PASS: ${count} Claudian paper-reader bridge prompt, session and fallback checks`);

@@ -551,3 +551,18 @@ body[data-zd-theme="dark"] .zd,body[data-zd-theme="dark"] .zd-reading,body[data-
 .zd-aui-approval{margin-top:8px}
 .zd-papers .zd-paper-grid.zd-paper-grid-full{grid-template-columns:minmax(0,1fr)}
 .zd-paper-grid-full .zd-summary-article{max-width:960px;margin:0 auto}
+
+/* alphaXiv-style PDF selection quote chip docked inside native Claudian */
+.zd-claudian-pdf-chip{display:flex;flex-direction:column;gap:5px;margin:6px 8px 4px;padding:8px 10px 8px 11px;border-radius:8px;border:1px solid var(--background-modifier-border);border-left:3px solid var(--interactive-accent,#12ccd8);background:var(--background-secondary);color:var(--text-normal);font-size:12px;line-height:1.5;animation:zd-arrive 160ms cubic-bezier(.22,1,.36,1) both}
+.zd-claudian-pdf-chip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.zd-claudian-pdf-chip-meta{display:flex;align-items:center;gap:6px;min-width:0;flex:1;color:var(--text-muted);font-size:11px;font-weight:500}
+.zd-claudian-pdf-chip-icon{display:inline-flex;align-items:center;justify-content:center;color:var(--interactive-accent,#12ccd8);flex-shrink:0}
+.zd-claudian-pdf-chip-icon svg{width:13px;height:13px}
+.zd-claudian-pdf-chip-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zd-claudian-pdf-chip-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
+.zd-claudian-pdf-chip-btn{appearance:none;border:1px solid var(--background-modifier-border);background:var(--background-primary);color:var(--text-muted);border-radius:5px;padding:1px 7px;height:22px;min-height:22px;font-size:11px;line-height:1.3;cursor:pointer;box-shadow:none;transition:background-color 140ms ease-out,color 140ms ease-out,border-color 140ms ease-out}
+.zd-claudian-pdf-chip-btn:hover{background:var(--background-modifier-hover);color:var(--text-normal);border-color:var(--interactive-accent,#12ccd8)}
+.zd-claudian-pdf-chip-btn.is-close{border-color:transparent;background:transparent;padding:0 5px;font-size:14px;line-height:1}
+.zd-claudian-pdf-chip-btn.is-close:hover{color:var(--text-error,#d86a52);border-color:transparent}
+.zd-claudian-pdf-chip-quote{color:var(--text-normal);font-size:12px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;opacity:.92}
+@media(prefers-reduced-motion:reduce){.zd-claudian-pdf-chip{animation:none!important}}
