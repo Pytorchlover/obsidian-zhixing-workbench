@@ -471,6 +471,9 @@ async function sendToClaudian(app,prompt,options={}){
  };
 
  let sessionId=readActiveSessionId();
+ if(!sessionId&&options.fallbackToRecentSession){
+  sessionId=await resolveClaudianSessionId(app,options.preferredSessionId||'');
+ }
  if(!sessionId){
   let executedNewTab=false;
   try{executedNewTab=!!app?.commands?.executeCommandById?.('realclaudian:new-tab');}catch{}
