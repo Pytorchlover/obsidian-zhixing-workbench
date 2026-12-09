@@ -3,6 +3,9 @@ const assert=require('node:assert/strict');
 const {
  extractPaperYear,
  buildAgentPrompt,
+ buildClaudianChatPrompt,
+ resolveClaudianSessionId,
+ streamClaudianChat,
  isClaudianPermissionError,
  revealClaudianPanel,
  sendToClaudian
@@ -221,6 +224,116 @@ const samplePaper={
   assert.equal(revealClaudianPanel(app),true);
   assert.equal(revealed,true);
   assert.equal(executed,false);
+ });
+
+ await test('buildClaudianChatPrompt formats first turn with full paths and follow-up compactly',()=>{
+  const first=buildClaudianChatPrompt({paper:samplePaper,mode:'pdf',page:2,question:'查一下 LICENSE 能否商用',includeFullContext:true});
+  assert.match(first,/【论文阅读器上下文】/);
+  assert.match(first,/projects\/个人工作台\/论文库\/0123456789abcdef01234567\/paper\.json/);
+  assert.match(first,/查一下 LICENSE 能否商用/);
+  const follow=buildClaudianChatPrompt({paper:samplePaper,mode:'pdf',page:4,selection:{page:4,text:'MIT license'},question:'这句什么意思',includeFullContext:false});
+  assert.doesNotMatch(follow,/【论文阅读器上下文】/);
+  assert.match(follow,/第 4 页/);
+  assert.match(follow,/> MIT license/);
+  assert.match(follow,/这句什么意思/);
+ });
+
+ await test('resolveClaudianSessionId prefers bound session, then active, then latest session',async()=>{
+  const app={
+   plugins:{
+    getPlugin:()=>({
+     api:{
+      version:1,
+      getActiveSessionId:()=>null,
+      send:async()=>{},
+      read:async()=>'',
+      listSessions:async()=>({sessions:[{sessionId:'s-latest',status:'idle'},{sessionId:'s-bound',status:'idle'}]})
+     }
+    })
+   }
+  };
+  assert.equal(await resolveClaudianSessionId(app,'s-bound'),'s-bound');
+  assert.equal(await resolveClaudianSessionId(app,'s-missing'),'s-latest');
+ });
+
+ await test('streamClaudianChat streams tool activity, multi-block text, approval state, and reads final reply',async()=>{
+  const listeners=new Map();
+  const emit=(name,payload)=>{for(const fn of (listeners.get(name)||[]))fn(payload);};
+  const workspace={
+   on:(name,fn)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);return {name,fn};},
+   offref:ref=>{listeners.get(ref.name)?.delete(ref.fn);}
+  };
+  const progressEvents=[],interactionEvents=[];
+  const app={
+   workspace,
+   plugins:{
+    getPlugin:()=>({
+     api:{
+      version:1,
+      getActiveSessionId:()=>'sess-stream',
+      listSessions:async()=>({sessions:[{sessionId:'sess-stream',status:'idle'}]}),
+      send:async(sid,payload)=>{
+       assert.equal(sid,'sess-stream');
+       assert.match(payload.text,/LICENSE/);
+       queueMicrotask(()=>{
+        emit('claudian:turn-progress',{sessionId:'sess-stream',kind:'tool',toolId:'t1',toolName:'WebFetch',status:'running'});
+        emit('claudian:interaction-requested',{sessionId:'sess-stream',interactionId:'int-1'});
+        emit('claudian:interaction-settled',{sessionId:'sess-stream',interactionId:'int-1'});
+        emit('claudian:turn-progress',{sessionId:'sess-stream',kind:'text',messageId:'m1',blockIndex:0,text:'第一段检查结果'});
+        emit('claudian:turn-progress',{sessionId:'sess-stream',kind:'text',messageId:'m1',blockIndex:1,text:'第二段结论：允许商用'});
+        emit('claudian:turn-ended',{sessionId:'sess-stream'});
+       });
+       return 'started';
+      },
+      read:async()=>'最终完整回复：Apache-2.0 允许商用'
+     }
+    })
+   }
+  };
+  const out=await streamClaudianChat({
+   app,
+   sessionId:'sess-stream',
+   prompt:'查 LICENSE',
+   timeoutMs:2000,
+   onProgress:ev=>progressEvents.push(ev),
+   onInteraction:ev=>interactionEvents.push(ev)
+  });
+  assert.equal(out.status,'complete');
+  assert.equal(out.text,'最终完整回复：Apache-2.0 允许商用');
+  assert.ok(progressEvents.some(e=>e.activity.includes('WebFetch')));
+  assert.ok(progressEvents.some(e=>e.text.includes('第一段检查结果\n\n第二段结论')));
+  assert.deepEqual(interactionEvents.map(e=>e.pending),[true,false]);
+  assert.equal(listeners.get('claudian:turn-ended').size,0);
+ });
+
+ await test('streamClaudianChat aborts cleanly and interrupts Claudian session',async()=>{
+  const listeners=new Map();
+  const workspace={
+   on:(name,fn)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);return {name,fn};},
+   offref:ref=>{listeners.get(ref.name)?.delete(ref.fn);}
+  };
+  let interrupted=false;
+  const controller=new AbortController();
+  const app={
+   workspace,
+   plugins:{
+    getPlugin:()=>({
+     api:{
+      version:1,
+      getActiveSessionId:()=>'sess-abort',
+      listSessions:async()=>({sessions:[{sessionId:'sess-abort',status:'idle'}]}),
+      send:async(_sid,payload)=>{
+       if(payload.mode==='interrupt'){interrupted=true;return 'interrupted';}
+       queueMicrotask(()=>controller.abort());
+       return 'started';
+      },
+      read:async()=>''
+     }
+    })
+   }
+  };
+  await assert.rejects(()=>streamClaudianChat({app,sessionId:'sess-abort',prompt:'test',timeoutMs:2000,signal:controller.signal}),e=>e.name==='AbortError');
+  assert.equal(interrupted,true);
  });
 
  console.log(`PASS: ${count} Claudian paper-reader bridge prompt, session and fallback checks`);

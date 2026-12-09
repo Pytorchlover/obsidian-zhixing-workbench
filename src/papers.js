@@ -130,7 +130,10 @@ module.exports=function installPapers(plugin){
   renderChat(grid,paper){
    const wrap=el(grid,'div','zd-paper-chat-wrap');const chat=el(wrap,'aside','zd-paper-chat zd-assistant-chat');
    this.chatResize=mountChatResize({grid,wrap,initial:plugin.data.paperChatWidth,onSave:width=>plugin.transact(d=>{d.paperChatWidth=width;}),onError:e=>new Notice('对话栏宽度未保存：'+e.message)});
-   this.chatUI=mountPaperChat(chat,{svc,paper,selection:this.selection?.paperId===paper.id?this.selection:null,page:()=>this.page,
+   this.chatUI=mountPaperChat(chat,{app,svc,paper,selection:this.selection?.paperId===paper.id?this.selection:null,page:()=>this.page,mode:()=>this.mode,
+    claudianSessionId:plugin.data.paperClaudianSessionId||'',
+    onSessionChange:sid=>{if(sid&&plugin.data.paperClaudianSessionId!==sid)void plugin.transact(d=>{d.paperClaudianSessionId=sid;}).catch(()=>{});},
+    openLink:(path,line)=>plugin.openNote(path,line),
     onHandOff:()=>this.openAgentHandoff(paper),
     onSelectionChange:value=>{this.selection=value?{...value,paperId:paper.id}:null;if(!value){this.root.querySelector('.zd-selection-tools')?.remove();const selected=this.root.ownerDocument.getSelection();if(selected&&this.root.querySelector('.zd-paper-stage')?.contains(selected.anchorNode))selected.removeAllRanges();}},
     onBusy:value=>{if(value)this.root.querySelector('.zd-selection-tools')?.remove();this.busy=value;this.chatStreaming=value;this.setControls();},

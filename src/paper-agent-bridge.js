@@ -188,6 +188,248 @@ function getClaudianPlugin(app){
  return app?.plugins?.getPlugin?.(CLAUDIAN_PLUGIN_ID)||null;
 }
 
+function getClaudianApi(app){
+ const api=getClaudianPlugin(app)?.api;
+ if(api?.version!==CLAUDIAN_API_VERSION||typeof api.send!=='function'||typeof api.read!=='function')return null;
+ return api;
+}
+
+async function listClaudianSessions(app,{limit=25}={}){
+ const api=getClaudianApi(app);
+ if(!api)return {available:false,activeId:null,sessions:[]};
+ let activeId=null;
+ try{
+  const id=api.getActiveSessionId?.();
+  if(typeof id==='string'&&id.trim())activeId=id.trim();
+ }catch{}
+ let sessions=[];
+ if(typeof api.listSessions==='function'){
+  try{
+   const listed=await api.listSessions({limit});
+   if(Array.isArray(listed?.sessions))sessions=listed.sessions;
+  }catch{}
+ }
+ return {available:true,activeId,sessions};
+}
+
+async function resolveClaudianSessionId(app,preferredSessionId=''){
+ const {available,activeId,sessions}=await listClaudianSessions(app,{limit:50});
+ if(!available)return null;
+ const pref=String(preferredSessionId||'').trim();
+ if(pref&&sessions.some(s=>s?.sessionId===pref))return pref;
+ if(activeId)return activeId;
+ if(sessions.length&&sessions[0]?.sessionId)return sessions[0].sessionId;
+ return null;
+}
+
+function buildClaudianChatPrompt({paper={},mode='pdf',page=1,selection=null,question='',includeFullContext=true}={}){
+ const title=line(paper.title||'未命名论文');
+ const titleZh=line(paper.summary?.titleZh||paper.titleZh||'');
+ const source=resolvePaperSource(paper);
+ const paths=resolvePaperPaths(paper,{mode});
+ const versionLabel=VERSION_LABELS[mode]||VERSION_LABELS.pdf;
+ const currentPage=Math.max(1,Number(page)||1);
+ const cleanQuestion=String(question||'').trim();
+ const quoteText=selection?.text?formatQuote(selection.text):'';
+ const quotePage=Math.max(1,Number(selection?.page)||currentPage);
+
+ if(!includeFullContext){
+  const lines=[`[论文阅读器 · 《${title}》 · 第 ${currentPage} 页]`];
+  if(quoteText){
+   lines.push(`> 选中原文（第 ${quotePage} 页）：`,quoteText,'');
+  }
+  lines.push(cleanQuestion);
+  return lines.join('\n');
+ }
+
+ const lines=[
+  '【论文阅读器上下文】',
+  `- 论文标题：${title}${titleZh&&titleZh!==title?`（${titleZh}）`:''}`,
+  `- 来源：${source}`,
+  `- 当前浏览：第 ${currentPage} 页（${versionLabel}）`
+ ];
+ if(paths.pdfPath)lines.push(`- 原始 PDF：${paths.pdfPath}`);
+ if(paths.paperJsonPath)lines.push(`- 提取文本 JSON：${paths.paperJsonPath}`);
+ if(paths.notePath)lines.push(`- 阅读笔记：${paths.notePath}`);
+ if(quoteText){
+  lines.push('',`【选中原文（第 ${quotePage} 页）】`,quoteText);
+ }
+ lines.push(
+  '',
+  '请直接围绕上述论文回答用户问题（可直接联网查项目主页/GitHub/开源协议，或检索/写入本库知识笔记，回答尽量结构清晰）：',
+  cleanQuestion
+ );
+ return lines.join('\n');
+}
+
+async function openClaudianSession(app,sessionId,{focus=true}={}){
+ const api=getClaudianApi(app);
+ if(api&&sessionId&&typeof api.openSession==='function'){
+  try{
+   await api.openSession(sessionId,{focus});
+   return true;
+  }catch{}
+ }
+ return revealClaudianPanel(app);
+}
+
+async function streamClaudianChat({app,sessionId='',prompt,signal,timeoutMs=600000,onProgress=()=>{},onInteraction=()=>{}}={}){
+ const api=getClaudianApi(app);
+ if(!api)throw new Error('未检测到已启用的 Claudian 插件（或 Plugin API v1 不可用）。');
+ const targetId=await resolveClaudianSessionId(app,sessionId);
+ if(!targetId)throw new Error('Claudian 当前没有可用会话，请先在右侧 Claudian 面板新建并发送一条消息。');
+ if(signal?.aborted){
+  const err=new Error('已停止回答。');err.name='AbortError';throw err;
+ }
+
+ const workspace=app?.workspace;
+ const textBlocks=new Map();
+ const activeTools=new Map();
+ const pendingInteractions=new Set();
+ let currentText='';
+ let settled=false;
+ let remainingEnds=1;
+ let sendAccepted=false;
+ let finishResolve,finishReject;
+ const donePromise=new Promise((resolve,reject)=>{finishResolve=resolve;finishReject=reject;});
+
+ const emitText=()=>{
+  currentText=[...textBlocks.values()].filter(Boolean).join('\n\n');
+  return currentText;
+ };
+
+ const refs=[];
+ const addListener=(name,handler)=>{
+  if(typeof workspace?.on==='function'){
+   const ref=workspace.on(name,handler);
+   refs.push(ref);
+  }
+ };
+ const cleanup=()=>{
+  for(const ref of refs){
+   try{workspace?.offref?.(ref);}catch{}
+  }
+  refs.length=0;
+  signal?.removeEventListener?.('abort',onAbort);
+  clearTimeout(timer);
+ };
+
+ const onAbort=()=>{
+  if(settled)return;
+  settled=true;
+  cleanup();
+  try{void Promise.resolve(api.send(targetId,{mode:'interrupt'})).catch(()=>{});}catch{}
+  const err=new Error('已停止回答。');
+  err.name='AbortError';
+  err.partial=currentText;
+  finishReject(err);
+ };
+ signal?.addEventListener?.('abort',onAbort,{once:true});
+
+ const timer=setTimeout(()=>{
+  if(settled)return;
+  settled=true;
+  cleanup();
+  const err=new Error('Claudian 响应超时，请在右侧 Claudian 面板查看执行进度。');
+  err.partial=currentText;
+  finishReject(err);
+ },timeoutMs);
+
+ addListener('claudian:turn-progress',payload=>{
+  if(settled||!sendAccepted||payload?.sessionId!==targetId)return;
+  if(remainingEnds>1)return; // Still finishing a prior queued turn.
+  if(payload.kind==='text'){
+   const key=`${payload.messageId||'m'}:${payload.blockIndex??0}`;
+   textBlocks.set(key,String(payload.text||''));
+   onProgress({text:emitText(),activity:'',tools:[...activeTools.values()]});
+  }else if(payload.kind==='thinking'){
+   onProgress({text:currentText,activity:'Claudian 正在思考…',tools:[...activeTools.values()]});
+  }else if(payload.kind==='tool'){
+   const name=String(payload.toolName||'工具');
+   const st=String(payload.status||'running');
+   if(payload.toolId)activeTools.set(payload.toolId,{name,status:st});
+   const activity=st==='completed'||st==='done'
+    ?`已完成：${name}，正在整理回答…`
+    :st==='error'
+     ?`工具调用异常：${name}`
+     :`正在调用工具：${name}…`;
+   onProgress({text:currentText,activity,tools:[...activeTools.values()]});
+  }
+ });
+
+ addListener('claudian:interaction-requested',payload=>{
+  if(settled||payload?.sessionId!==targetId)return;
+  pendingInteractions.add(payload.interactionId||'pending');
+  onInteraction({pending:true,count:pendingInteractions.size,sessionId:targetId});
+ });
+
+ addListener('claudian:interaction-settled',payload=>{
+  if(settled||payload?.sessionId!==targetId)return;
+  pendingInteractions.delete(payload.interactionId||'pending');
+  onInteraction({pending:pendingInteractions.size>0,count:pendingInteractions.size,sessionId:targetId});
+ });
+
+ addListener('claudian:turn-ended',payload=>{
+  if(settled||!sendAccepted||payload?.sessionId!==targetId)return;
+  if(remainingEnds>1){
+   remainingEnds-=1;
+   textBlocks.clear();
+   activeTools.clear();
+   currentText='';
+   onProgress({text:'',activity:'排队完成，Claudian 开始处理当前问题…',tools:[]});
+   return;
+  }
+  settled=true;
+  cleanup();
+  finishResolve();
+ });
+
+ try{
+  const listed=typeof api.listSessions==='function'?await api.listSessions({limit:50}):null;
+  const match=listed?.sessions?.find?.(s=>s?.sessionId===targetId);
+  const wasRunning=match?.status==='running';
+  if(wasRunning)remainingEnds=2;
+  onProgress({text:'',activity:wasRunning?'Claudian 上一轮运行中，已排队发送…':'已发送给 Claudian，等待响应…',tools:[]});
+  sendAccepted=true;
+  const sendOutcome=await api.send(targetId,wasRunning?{text:prompt,mode:'queue'}:{text:prompt});
+  if(sendOutcome==='queued'&&remainingEnds<2)remainingEnds=2;
+  if(typeof api.getPendingInteractions==='function'){
+   try{
+    const existing=api.getPendingInteractions(targetId)||[];
+    if(existing.length){
+     for(const item of existing)pendingInteractions.add(item.id||item.interactionId||'pending');
+     onInteraction({pending:true,count:pendingInteractions.size,sessionId:targetId});
+    }
+   }catch{}
+  }
+ }catch(err){
+  if(!settled){
+   settled=true;
+   cleanup();
+  }
+  throw new Error(formatClaudianError(err));
+ }
+
+ await donePromise;
+
+ let finalText='';
+ try{
+  const readOut=await api.read(targetId);
+  if(typeof readOut==='string')finalText=readOut.trim();
+ }catch{}
+ const text=(finalText&&finalText!=='(no reply)')?finalText:(currentText||finalText);
+ if(!text||text==='(no reply)'){
+  throw new Error('Claudian 未返回文本内容，请在右侧 Claudian 面板查看详情。');
+ }
+ if(text==='(interrupted)'){
+  const err=new Error('Claudian 本轮对话已中断。');
+  err.name='AbortError';
+  err.partial=currentText;
+  throw err;
+ }
+ return {text,sessionId:targetId,status:'complete'};
+}
+
 async function sendToClaudian(app,prompt,options={}){
  const writeClipboard=options.writeClipboard||copyTextToClipboard;
  const notify=options.notify||(()=>{});
@@ -288,7 +530,7 @@ async function sendToClaudian(app,prompt,options={}){
  return {ok:true,fallback:false,sessionId,status,queued};
 }
 
-module.exports={
+ module.exports={
  CLAUDIAN_PLUGIN_ID,
  CLAUDIAN_API_VERSION,
  VERSION_LABELS,
@@ -297,6 +539,12 @@ module.exports={
  resolvePaperSource,
  resolvePaperPaths,
  buildAgentPrompt,
+ buildClaudianChatPrompt,
+ getClaudianApi,
+ listClaudianSessions,
+ resolveClaudianSessionId,
+ openClaudianSession,
+ streamClaudianChat,
  isClaudianPermissionError,
  formatClaudianError,
  revealClaudianPanel,
