@@ -1,9 +1,10 @@
 'use strict';
 const {renderNav}=require('./sidebar-nav');
-const {Plugin, ItemView, MarkdownRenderChild, Notice, FuzzySuggestModal, PluginSettingTab, Setting, setIcon, moment} = require('obsidian');
+const {Plugin, ItemView, Modal, MarkdownRenderChild, Notice, FuzzySuggestModal, PluginSettingTab, Setting, setIcon, moment} = require('obsidian');
 const {TimerAlert}=require('./timer-alert');
 const {fastRead,withTimeout}=require('./fast-read');
 const {discoverProjects,collectRecentNotes,formatRelativeTime}=require('./projects-core');
+const {createVaultSearch}=require('./vault-search');
 const {bjToday,bjTimeHm,bjHeadingDate,bjWeekBounds}=require('./beijing-time');
 const VIEW = 'zhixing-research-desk';
 const DAILY = 'projects/个人工作台/日记';
@@ -29,6 +30,198 @@ function replaceTask(content,task,done){
   if(!/^\s*[-*+] \[[ xX]\]/.test(lines[at]))throw new Error('任务状态已变化，请刷新。');
   lines[at]=lines[at].replace(/^(\s*[-*+] \[)[ xX](\])/,'$1'+(done?'x':' ')+'$2');
   return lines.join('\n');
+}
+function renderSegments(parent,segments){
+  for(const seg of segments||[]){
+    if(!seg?.text)continue;
+    if(seg.hit)el(parent,'mark','zd-search-hit',seg.text);
+    else parent.appendText(seg.text);
+  }
+}
+const ModalBase=Modal||class{};
+class WorkbenchSearchModal extends ModalBase{
+  constructor(plugin,initialQuery=''){
+    super(plugin.app);
+    this.plugin=plugin;
+    this.query=String(initialQuery||'');
+    this.scope='all';
+    this.results=[];
+    this.selected=0;
+    this.seq=0;
+    this.timer=null;
+  }
+  onOpen(){
+    this.modalEl.addClass('zd-daily-modal','zd-search-modal');
+    this.contentEl.empty();
+    const head=el(this.contentEl,'div','zd-search-head');
+    const box=el(head,'label','zd-search-input-wrap');
+    icon(box,'search');
+    this.input=el(box,'input','zd-search-input');
+    this.input.type='search';
+    this.input.placeholder='搜索标题、正文内容或 #标签（如 groot、双目、例会）…';
+    this.input.setAttribute('aria-label','工作台全文搜索');
+    this.input.value=this.query;
+
+    const scopes=el(this.contentEl,'div','zd-search-scopes');
+    scopes.setAttribute('role','tablist');
+    scopes.setAttribute('aria-label','搜索范围');
+    this.scopeBtns={};
+    for(const [id,label] of [['all','全部'],['wiki','知识库'],['project','项目'],['clipping','原始剪藏']]){
+      const b=button(scopes,label,'zd-search-scope',()=>{this.scope=id;this.syncScopes();this.runSearch(true);});
+      b.setAttribute('role','tab');
+      this.scopeBtns[id]=b;
+    }
+    this.syncScopes();
+
+    this.status=el(this.contentEl,'div','zd-search-status');
+    this.status.setAttribute('role','status');
+    this.list=el(this.contentEl,'div','zd-search-results');
+    const foot=el(this.contentEl,'div','zd-search-foot');
+    el(foot,'span','zd-muted','↑↓ 切换 · Enter 打开阅读 · Shift+Enter 定位命中行 · 支持 #标签 精准筛选');
+
+    this.input.addEventListener('input',()=>{
+      this.query=this.input.value;
+      this.scheduleSearch();
+    });
+    this.input.addEventListener('keydown',e=>{
+      if(e.key==='ArrowDown'){e.preventDefault();this.moveSelection(1);}
+      else if(e.key==='ArrowUp'){e.preventDefault();this.moveSelection(-1);}
+      else if(e.key==='Enter'){
+        e.preventDefault();
+        const item=this.results[this.selected];
+        if(item)this.choose(item,e.shiftKey);
+      }else if(e.key==='Escape'){
+        this.close();
+      }
+    });
+
+    queueMicrotask(()=>this.input.focus());
+    void this.plugin.vaultSearch?.ensureFresh?.();
+    this.runSearch(true);
+  }
+  onClose(){
+    window.clearTimeout(this.timer);
+    this.seq++;
+    this.contentEl.empty();
+  }
+  syncScopes(){
+    for(const [id,b] of Object.entries(this.scopeBtns)){
+      const active=id===this.scope;
+      b.classList.toggle('is-active',active);
+      b.setAttribute('aria-selected',String(active));
+    }
+  }
+  scheduleSearch(){
+    window.clearTimeout(this.timer);
+    this.timer=window.setTimeout(()=>this.runSearch(false),60);
+  }
+  moveSelection(delta){
+    if(!this.results.length)return;
+    this.selected=(this.selected+delta+this.results.length)%this.results.length;
+    const rows=this.list.querySelectorAll('.zd-search-item');
+    rows.forEach((row,idx)=>row.classList.toggle('is-selected',idx===this.selected));
+    rows[this.selected]?.scrollIntoView({block:'nearest'});
+  }
+  choose(item,jumpToLine=false){
+    this.close();
+    const line=jumpToLine&&item.matchLine!==undefined?item.matchLine:undefined;
+    void this.plugin.openNote(item.path,line);
+  }
+  recentFallback(){
+    const md=this.app.vault.getMarkdownFiles();
+    if(this.scope==='clipping'){
+      return md.filter(f=>f.path.startsWith('raw/clippings/'))
+        .sort((a,b)=>(b.stat?.mtime||0)-(a.stat?.mtime||0))
+        .slice(0,10)
+        .map(f=>({path:f.path,title:f.basename,scope:'clipping',badge:'原始剪藏',folder:'',mtime:f.stat?.mtime||0,matchedTags:[],tags:[],snippet:[],preview:''}));
+    }
+    const recentScope=this.scope==='wiki'?'wiki':this.scope==='project'?'project':'all';
+    return collectRecentNotes(md,{scope:recentScope,limit:10}).map(n=>({
+      path:n.path,
+      title:n.title,
+      scope:n.kind||'wiki',
+      badge:n.badge,
+      folder:'',
+      mtime:n.mtime,
+      matchedTags:[],
+      tags:[],
+      snippet:[],
+      preview:''
+    }));
+  }
+  async runSearch(immediate){
+    const seq=++this.seq;
+    const q=this.query.trim();
+    if(!q){
+      this.results=this.recentFallback();
+      this.selected=0;
+      this.status.textContent=this.results.length?'最近更新 · 输入任意关键词或 #标签 检索全文':'暂无最近笔记';
+      this.renderList(false);
+      return;
+    }
+    if(this.plugin.vaultSearch&&this.plugin.vaultSearch.size()===0){
+      this.status.textContent='正在建立全文与标签索引…';
+    }
+    try{
+      const hits=await this.plugin.vaultSearch.search(q,{scope:this.scope,limit:35});
+      if(seq!==this.seq)return;
+      this.results=hits;
+      this.selected=0;
+      this.status.textContent=hits.length
+        ?`共命中 ${hits.length}${hits.length>=35?'+':''} 篇笔记（按标题、标签与正文相关度排序）`
+        :`没有找到与「${q}」匹配的标题、标签或正文内容`;
+      this.renderList(true);
+    }catch(e){
+      if(seq!==this.seq)return;
+      this.status.textContent='搜索失败：'+(e?.message||'未知错误');
+    }
+  }
+  renderList(isQuery){
+    this.list.empty();
+    if(!this.results.length){
+      const empty=el(this.list,'div','zd-empty');
+      el(empty,'strong','',isQuery?'没有找到匹配结果':'暂无内容');
+      el(empty,'p','',isQuery?'可以尝试换个关键词、切换范围标签，或直接输入 #标签名 筛选。':'开始写笔记后会自动出现在这里。');
+      return;
+    }
+    this.results.forEach((item,idx)=>{
+      const row=el(this.list,'button','zd-search-item'+(idx===this.selected?' is-selected':''));
+      row.type='button';
+      row.dataset.path=item.path;
+      row.addEventListener('mouseenter',()=>{
+        this.selected=idx;
+        this.list.querySelectorAll('.zd-search-item').forEach((r,i)=>r.classList.toggle('is-selected',i===idx));
+      });
+      row.addEventListener('click',e=>this.choose(item,e.shiftKey));
+
+      const top=el(row,'div','zd-search-item-meta');
+      const badgeCls=item.scope==='project'?'zd-note-badge is-project':item.scope==='clipping'?'zd-note-badge is-clipping':'zd-note-badge is-wiki';
+      el(top,'span',badgeCls,item.badge||'笔记');
+      if(item.folder&&item.folder!==item.badge&&item.folder!=='clippings'){
+        el(top,'span','zd-search-folder',item.folder);
+      }
+      const tagList=item.matchedTags?.length?item.matchedTags.slice(0,4):(item.tags||[]).slice(0,2);
+      if(tagList.length){
+        const tagWrap=el(top,'span','zd-search-tags');
+        const matchedSet=new Set(item.matchedTags||[]);
+        for(const t of tagList){
+          el(tagWrap,'span','zd-search-tag'+(matchedSet.has(t)?' is-hit':''),'#'+t);
+        }
+      }
+      if(item.mtime)el(top,'span','zd-search-time',formatRelativeTime(item.mtime));
+
+      const titleEl=el(row,'strong','zd-search-item-title');
+      if(item.titleSegments?.length)renderSegments(titleEl,item.titleSegments);
+      else titleEl.textContent=item.title;
+
+      if(item.snippet?.length){
+        const snipEl=el(row,'p','zd-search-snippet');
+        renderSegments(snipEl,item.snippet);
+      }else if(item.preview){
+        el(row,'p','zd-search-snippet is-preview',item.preview);
+      }
+    });
+  }
 }
 class NotePicker extends FuzzySuggestModal{
   constructor(plugin,items,title){super(plugin.app);this.items=items;this.plugin=plugin;this.setPlaceholder(title);}
@@ -60,7 +253,7 @@ class Desk{
     for(const [label,link] of [['VLA 与具身模型','VLA MOC'],['世界模型','世界模型 MOC'],['数据采集','数据采集 MOC'],['机器人工程','机器人工程 MOC'],['Agent 与工具','Agent 学习 MOC']])button(side,label,'zd-topic',()=>this.plugin.openNote(link),'circle-small');
     const sf=el(side,'div','zd-side-foot');el(sf,'span','zd-avatar','我');el(sf,'span','','我的本地知识库');require('./theme').mount(sf);
     const main=el(this.root,'main','zd-main');const top=el(main,'div','zd-top');const crumb=el(top,'div','zd-crumb');icon(crumb,'house');el(crumb,'span','','个人空间 / 工作台');
-    button(top,'搜索笔记','zd-search',()=>this.plugin.app.commands.executeCommandById('switcher:open'),'search');
+    button(top,'搜索笔记','zd-search',()=>this.plugin.openWorkbenchSearch(),'search');
     const heading=el(main,'header','zd-heading');const intro=el(heading,'div');el(intro,'h1','','把今天，留给重要的事。');this.date=el(intro,'p','zd-date');
     button(heading,'记录今天','zd-secondary',()=>this.act(()=>this.plugin.openDaily()),'plus');
     const work=el(main,'div','zd-work');const tasks=el(work,'section','zd-panel zd-tasks');const th=el(tasks,'div','zd-section-head');el(th,'h2','','今日重点');this.summary=el(th,'span','zd-muted');
@@ -249,6 +442,7 @@ module.exports=class ResearchDesk extends Plugin{
     this.desks=new Set();this.queue=Promise.resolve();this.finishing=false;this.timerError='';this.nextRetry=0;this.dailyPromise=null;
     this.taskCache=new Map();this.navSeq=0;this.navQueue=Promise.resolve();
     this.timerAlert=new TimerAlert(this);
+    this.vaultSearch=createVaultSearch(this);
     this.registerView(VIEW,leaf=>new DeskView(leaf,this));
     require('./navigation')(this);
     this.appendDailySection=appendSection;
@@ -260,6 +454,7 @@ module.exports=class ResearchDesk extends Plugin{
     this.registerMarkdownCodeBlockProcessor('zhixing-desk',(_source,container,ctx)=>ctx.addChild(new DeskBlock(container,this)));
     this.addRibbonIcon('sprout','打开个人工作台',()=>this.openDesk());
     this.addCommand({id:'open-desk',name:'打开个人工作台',callback:()=>this.openDesk()});
+    this.addCommand({id:'open-workbench-search',name:'工作台全文搜索',callback:()=>this.openWorkbenchSearch()});
     this.addCommand({id:'open-today',name:'打开今日记录',callback:()=>this.openDaily().catch(e=>new Notice(e.message))});
     this.addSettingTab(new DeskSettings(this.app,this));
     const schedule=()=>{window.clearTimeout(this.refreshTimeout);this.refreshTimeout=window.setTimeout(()=>{for(const d of this.desks)d.refresh();},180);};
@@ -377,6 +572,9 @@ module.exports=class ResearchDesk extends Plugin{
   }
   async openDesk(){
     return this.navigate(VIEW,leaf=>{if(leaf.view?.desk)void leaf.view.desk.refresh();});
+  }
+  openWorkbenchSearch(initialQuery=''){
+    new WorkbenchSearchModal(this,initialQuery).open();
   }
   checkTimer(){for(const d of this.desks)d.updateTimer();if(this.data.timer.state==='running'&&this.remaining()<=0&&!this.finishing&&Date.now()>=this.nextRetry)this.finishTimer().catch(()=>{});}
   previewTimerAlert(){const preview={data:this.data,handleTimerAlert:async()=>{},openDesk:()=>this.openDesk()};this.previewAlert?.close();this.previewAlert=new TimerAlert(preview);this.previewAlert.show({id:'preview',phase:'focus',label:'提醒效果预览 · 不会启动计时',totalMs:this.data.durations.focus*60000,completedAt:Date.now()});}

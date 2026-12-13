@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const Module=require('node:module');
 const original=Module._load;
 const moment=stamp=>({format:format=>format==='YYYY-MM-DD'?'2026-10-24':'12:00'});
-Module._load=function(name,...args){if(name==='obsidian')return {Plugin:class{},ItemView:class{},MarkdownRenderChild:class{},FuzzySuggestModal:class{},PluginSettingTab:class{},Notice:class{},moment};return original.call(this,name,...args);};
+Module._load=function(name,...args){if(name==='obsidian')return {Plugin:class{},ItemView:class{},Modal:class{},MarkdownRenderChild:class{},FuzzySuggestModal:class{},PluginSettingTab:class{},Notice:class{},moment};return original.call(this,name,...args);};
 const Plugin=require('../src/main');Module._load=original;
 const {TimerAlert,markup}=require('../src/timer-alert');
 function plugin(){const p=new Plugin();p.data={durations:{focus:25,short:5,long:15},timer:{phase:'focus',state:'running',endsAt:Date.now()-3000,totalMs:1500000,remainingMs:0,label:'测试任务',id:'session-a'}};p.desks=new Set();p.queue=Promise.resolve();p.finishing=false;p.nextRetry=0;p.ensureDaily=async()=>({});p.log='';p.app={vault:{process:async(_,fn)=>{p.log=fn(p.log);}}};p.saveData=async data=>{p.saved=JSON.parse(JSON.stringify(data));};p.alerts=[];p.timerAlert={show:a=>p.alerts.push(a),close:()=>{}};return p;}
