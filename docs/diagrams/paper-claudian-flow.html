@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>论文划词 · Claudian 联动 · 知识沉淀闭环</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:  #faf9f6;
+      --color-ink:    #202a30;
+      --color-muted:  #59656b;
+      --color-accent: #176b75;
+      --font-sans:    'Geist', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
+      --font-serif:   'Instrument Serif', 'Noto Serif SC', 'Songti SC', serif;
+      --font-mono:    'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+    .frame { max-width: 1080px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.45rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.2vw + 0.6rem, 2rem);
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      line-height: 1.25;
+      color: var(--color-ink);
+      margin-bottom: 1.25rem;
+    }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">WORKFLOW · PAPER READING TO KNOWLEDGE LOOP</p>
+    <h1>论文划词、原生 Claudian 联动与知识沉淀闭环</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 356" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="paper-flow-title paper-flow-desc">
+        <title id="paper-flow-title">论文划词与 Claudian 联动闭环</title>
+        <desc id="paper-flow-desc">六步研究闭环：从 PDF 全宽阅读划词出发，在原生 Claudian 输入框挂载类 alphaXiv 选中字条，经 Agent 联网分析并沉淀为 Markdown 卡片，再点击链接直达工作台阅读与 BM25 全文检索。</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#59656b"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#176b75"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2b5b84"/>
+          </marker>
+        </defs>
+
+        <!-- Clean warm paper canvas -->
+        <rect width="100%" height="100%" fill="#faf9f6"/>
+
+        <!-- Z-ORDER 1: TWO SUBTLE PHASE BANDS (flat zones <= 2) -->
+        <rect x="24" y="20" width="912" height="124" rx="8" fill="rgba(23,107,117,0.025)" stroke="rgba(23,107,117,0.16)" stroke-width="0.9"/>
+        <rect x="40" y="24" width="176" height="14" rx="2" fill="#faf9f6"/>
+        <text x="128" y="34" fill="#176b75" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">READING &amp; SELECTION</text>
+
+        <rect x="24" y="168" width="912" height="124" rx="8" fill="rgba(32,42,48,0.025)" stroke="rgba(32,42,48,0.12)" stroke-width="0.9"/>
+        <rect x="360" y="172" width="192" height="14" rx="2" fill="#faf9f6"/>
+        <text x="456" y="182" fill="#526066" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">AGENT &amp; KNOWLEDGE LOOP</text>
+
+        <!-- Z-ORDER 2: ORTHOGONAL CONNECTORS (drawn before nodes)
+             Top Row (y=48..128, cy=88):
+               N1 x=44..284  (w=240, cx=164)
+               N2 x=360..600 (w=240, cx=480)
+               N3 x=676..916 (w=240, cx=796) [FOCAL]
+             Bottom Row (y=196..276, cy=236):
+               N6 x=44..284  (w=240, cx=164)
+               N5 x=360..600 (w=240, cx=480)
+               N4 x=676..916 (w=240, cx=796)
+        -->
+
+        <!-- N1 (284,88) -> N2 (360,88) -->
+        <line x1="284" y1="88" x2="358" y2="88" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="296" y="66" width="52" height="14" rx="2" fill="#faf9f6"/>
+        <text x="322" y="76" fill="#176b75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SELECT</text>
+
+        <!-- N2 (600,88) -> N3 (676,88) -->
+        <line x1="600" y1="88" x2="674" y2="88" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="616" y="66" width="44" height="14" rx="2" fill="#faf9f6"/>
+        <text x="638" y="76" fill="#176b75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ATTACH</text>
+
+        <!-- N3 (796,128) -> N4 (796,196): straight vertical -->
+        <line x1="796" y1="128" x2="796" y2="194" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="806" y="150" width="68" height="14" rx="2" fill="#faf9f6"/>
+        <text x="840" y="160" fill="#176b75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SEND MSG</text>
+
+        <!-- N4 (676,236) -> N5 (600,236): right to left -->
+        <line x1="676" y1="236" x2="602" y2="236" stroke="#59656b" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="614" y="214" width="48" height="14" rx="2" fill="#faf9f6"/>
+        <text x="638" y="224" fill="#526066" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">WRITE</text>
+
+        <!-- N5 (360,236) -> N6 (284,236): right to left -->
+        <line x1="360" y1="236" x2="286" y2="236" stroke="#59656b" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="298" y="214" width="48" height="14" rx="2" fill="#faf9f6"/>
+        <text x="322" y="224" fill="#526066" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">INDEX</text>
+
+        <!-- N6 (164,196) -> N1 (164,128): dashed cycle back -->
+        <line x1="164" y1="196" x2="164" y2="130" stroke="#2b5b84" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <rect x="174" y="150" width="88" height="14" rx="2" fill="#faf9f6"/>
+        <text x="218" y="160" fill="#2b5b84" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RECALL / JUMP</text>
+
+        <!-- Z-ORDER 3: 6 NODES ON 4px GRID -->
+
+        <!-- Step 01: Full-width PDF Reader -->
+        <rect x="44" y="48" width="240" height="80" rx="6" fill="#faf9f6"/>
+        <rect x="44" y="48" width="240" height="80" rx="6" fill="#ffffff" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="52" y="56" width="32" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="68" y="66" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">01</text>
+        <text x="164" y="92" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">PDF 全宽沉浸阅读</text>
+        <text x="164" y="112" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Original · Bilingual · Figures</text>
+
+        <!-- Step 02: Selection Popover -->
+        <rect x="360" y="48" width="240" height="80" rx="6" fill="#faf9f6"/>
+        <rect x="360" y="48" width="240" height="80" rx="6" fill="#ffffff" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="368" y="56" width="32" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="384" y="66" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">02</text>
+        <text x="480" y="92" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">划词浮窗快捷触发</text>
+        <text x="480" y="112" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Explain · Translate · Ask</text>
+
+        <!-- Step 03 (FOCAL): alphaXiv-style Quote Chip -->
+        <rect x="676" y="48" width="240" height="80" rx="6" fill="#faf9f6"/>
+        <rect x="676" y="48" width="240" height="80" rx="6" fill="rgba(23,107,117,0.08)" stroke="#176b75" stroke-width="1.5"/>
+        <rect x="684" y="56" width="44" height="14" rx="2" fill="transparent" stroke="rgba(23,107,117,0.55)" stroke-width="0.8"/>
+        <text x="706" y="66" fill="#176b75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">03 KEY</text>
+        <text x="796" y="92" fill="#202a30" font-size="13.5" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">Claudian 选中字条</text>
+        <text x="796" y="112" fill="#176b75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">alphaXiv Chip · Page + Excerpt</text>
+
+        <!-- Step 04: Native Claudian Agent -->
+        <rect x="676" y="196" width="240" height="80" rx="6" fill="#faf9f6"/>
+        <rect x="676" y="196" width="240" height="80" rx="6" fill="#ffffff" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="684" y="204" width="32" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="700" y="214" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">04</text>
+        <text x="796" y="240" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">原生 Claudian 深度对话</text>
+        <text x="796" y="260" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Web Search · MCP · Full Vault</text>
+
+        <!-- Step 05: Direct Click-to-Workbench -->
+        <rect x="360" y="196" width="240" height="80" rx="6" fill="#faf9f6"/>
+        <rect x="360" y="196" width="240" height="80" rx="6" fill="#ffffff" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="368" y="204" width="32" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="384" y="214" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">05</text>
+        <text x="480" y="240" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">沉淀卡片与链接直达</text>
+        <text x="480" y="260" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">[[wikilink]] / .md → Reading</text>
+
+        <!-- Step 06: BM25 Search & Recall -->
+        <rect x="44" y="196" width="240" height="80" rx="6" fill="#faf9f6"/>
+        <rect x="44" y="196" width="240" height="80" rx="6" fill="#f3f3ef" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="52" y="204" width="32" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="68" y="214" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">06</text>
+        <text x="164" y="240" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">BM25 全文与标签检索</text>
+        <text x="164" y="260" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">#Tag · Body Snippets · Recall</text>
+
+        <!-- Z-ORDER 4: HORIZONTAL LEGEND STRIP -->
+        <line x1="24" y1="312" x2="936" y2="312" stroke="rgba(32,42,48,0.12)" stroke-width="0.9"/>
+        <text x="24" y="336" fill="#59656b" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="108" y="326" width="14" height="12" rx="3" fill="rgba(23,107,117,0.10)" stroke="#176b75" stroke-width="1.4"/>
+        <text x="128" y="336" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">核心交互锚点（可移除引用字条）</text>
+
+        <line x1="344" y1="332" x2="376" y2="332" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="384" y="336" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">划词直连路径</text>
+
+        <line x1="496" y1="332" x2="528" y2="332" stroke="#59656b" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="536" y="336" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">知识写回与建索引</text>
+
+        <line x1="672" y1="332" x2="704" y2="332" stroke="#2b5b84" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <text x="712" y="336" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">检索复用回流</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

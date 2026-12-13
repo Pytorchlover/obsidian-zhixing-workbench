@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>知行之间 · 工作台系统架构</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:  #faf9f6;
+      --color-ink:    #202a30;
+      --color-muted:  #59656b;
+      --color-accent: #176b75;
+      --font-sans:    'Geist', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
+      --font-serif:   'Instrument Serif', 'Noto Serif SC', 'Songti SC', serif;
+      --font-mono:    'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+    .frame { max-width: 1080px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.45rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.2vw + 0.6rem, 2rem);
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      line-height: 1.25;
+      color: var(--color-ink);
+      margin-bottom: 1.25rem;
+    }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">ARCHITECTURE · ZHIXING RESEARCH DESK v1.5</p>
+    <h1>知行之间 · 本地优先的研究工作台架构</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 448" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="workbench-arch-title workbench-arch-desc">
+        <title id="workbench-arch-title">知行之间工作台系统架构</title>
+        <desc id="workbench-arch-desc">三层本地优先架构：左侧为工作台核心视图，中间为 BM25 检索与原生 Claudian 联动引擎，右侧为本地 Markdown 知识库与按需外部服务。</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#59656b"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#176b75"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2b5b84"/>
+          </marker>
+        </defs>
+
+        <!-- Clean warm paper canvas -->
+        <rect width="100%" height="100%" fill="#faf9f6"/>
+
+        <!-- Z-ORDER 1: ZONES (3 flat tiers) -->
+        <!-- Zone 1: Workbench Views -->
+        <rect x="24" y="24" width="268" height="332" rx="8" fill="rgba(32,42,48,0.025)" stroke="rgba(32,42,48,0.12)" stroke-width="0.9"/>
+        <rect x="40" y="28" width="112" height="14" rx="2" fill="#faf9f6"/>
+        <text x="96" y="38" fill="#526066" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">WORKBENCH UI</text>
+
+        <!-- Zone 2: Local Engine & Bridge -->
+        <rect x="344" y="24" width="272" height="332" rx="8" fill="rgba(23,107,117,0.03)" stroke="rgba(23,107,117,0.18)" stroke-width="0.9"/>
+        <rect x="360" y="28" width="128" height="14" rx="2" fill="#faf9f6"/>
+        <text x="424" y="38" fill="#176b75" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">LOCAL CORE ENGINE</text>
+
+        <!-- Zone 3: Storage & External -->
+        <rect x="668" y="24" width="268" height="332" rx="8" fill="rgba(32,42,48,0.025)" stroke="rgba(32,42,48,0.12)" stroke-width="0.9"/>
+        <rect x="684" y="28" width="144" height="14" rx="2" fill="#faf9f6"/>
+        <text x="756" y="38" fill="#526066" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">VAULT &amp; SERVICES</text>
+
+        <!-- Z-ORDER 2: ORTHOGONAL CONNECTORS (drawn before nodes) -->
+        <!-- Left column boxes: x=44..272 (w=228)
+             Row 1 (Desk & Projects): y=60..136 (cy=98)
+             Row 2 (Read/Edit & Search): y=160..236 (cy=198)
+             Row 3 (Papers & Hub): y=260..336 (cy=298)
+             Center column boxes: x=364..596 (w=232)
+             Top (Focal Core + BM25): y=68..184 (cy=126) -> ports on left: y=98, y=156; ports on right: y=104, y=156
+             Bottom (Claudian Bridge): y=224..324 (cy=274) -> ports on left: y=252, y=298; port on right: y=274
+             Right column boxes: x=688..916 (w=228)
+             Row 1 (Local Vault MD): y=64..148 (cy=106) -> port left: y=104
+             Row 2 (SafeStorage): y=168..236 (cy=202) -> port left: y=202
+             Row 3 (External APIs): y=256..336 (cy=296) -> port left: y=296
+        -->
+
+        <!-- 1. Desk/Projects (272,98) -> Core Engine (364,98): straight horizontal -->
+        <line x1="272" y1="98" x2="362" y2="98" stroke="#59656b" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 2. Read/Edit & Search (272,184) -> Core Engine (364,156): elbow r=8 -->
+        <path d="M 272,184 H 310 Q 318,184 318,176 V 164 Q 318,156 326,156 H 362" fill="none" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+        <!-- 3. Read/Edit & Search (272,216) -> Claudian Bridge (364,252): dashed return/bridge, elbow r=8 -->
+        <path d="M 364,252 H 326 Q 318,252 318,244 V 224 Q 318,216 310,216 H 274" fill="none" stroke="#176b75" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+
+        <!-- 4. Papers & Hub (272,298) -> Claudian Bridge (364,298): straight horizontal accent -->
+        <line x1="272" y1="298" x2="362" y2="298" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+        <!-- 5. Core Engine (596,104) -> Local Vault MD (688,104): straight horizontal accent -->
+        <line x1="596" y1="104" x2="686" y2="104" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="614" y="82" width="56" height="14" rx="2" fill="#faf9f6"/>
+        <text x="642" y="92" fill="#176b75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">READ/SYNC</text>
+
+        <!-- 6. Core Engine (596,156) -> SafeStorage (688,202): elbow r=8 -->
+        <path d="M 596,156 H 634 Q 642,156 642,164 V 194 Q 642,202 650,202 H 686" fill="none" stroke="#59656b" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 7. Claudian Bridge (596,296) -> External APIs (688,296): straight horizontal link-blue dashed -->
+        <line x1="596" y1="296" x2="686" y2="296" stroke="#2b5b84" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <rect x="610" y="274" width="64" height="14" rx="2" fill="#faf9f6"/>
+        <text x="642" y="284" fill="#2b5b84" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">OPT. CLOUD</text>
+
+        <!-- 8. Core Engine (480,184) -> Claudian Bridge (480,224): vertical -->
+        <line x1="480" y1="184" x2="480" y2="222" stroke="#59656b" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- Z-ORDER 3: NODES (7 total, strictly on 4px grid) -->
+
+        <!-- Node 1: Desk & Project Space -->
+        <rect x="44" y="60" width="228" height="76" rx="6" fill="#faf9f6"/>
+        <rect x="44" y="60" width="228" height="76" rx="6" fill="#ffffff" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="52" y="68" width="44" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="74" y="78" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DESK</text>
+        <text x="158" y="102" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">今日书桌 · 项目空间</text>
+        <text x="158" y="122" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Tasks · Timer · Project Hub</text>
+
+        <!-- Node 2: Unified Reading/Edit & Search -->
+        <rect x="44" y="160" width="228" height="76" rx="6" fill="#faf9f6"/>
+        <rect x="44" y="160" width="228" height="76" rx="6" fill="#ffffff" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="52" y="168" width="52" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="78" y="178" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">NOTES</text>
+        <text x="158" y="202" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">双态阅读 · 知识索引</text>
+        <text x="158" y="222" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">900px Sheet · #Tag &amp; Full-Text</text>
+
+        <!-- Node 3: Paper Reader & Research Hub -->
+        <rect x="44" y="260" width="228" height="76" rx="6" fill="#faf9f6"/>
+        <rect x="44" y="260" width="228" height="76" rx="6" fill="#ffffff" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="52" y="268" width="56" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="80" y="278" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PAPERS</text>
+        <text x="158" y="302" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">论文阅读 · 具身研究台</text>
+        <text x="158" y="322" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PDF.js · Feed · GPU · Bookmarks</text>
+
+        <!-- Node 4 (FOCAL): Local Core & BM25 Engine -->
+        <rect x="364" y="68" width="232" height="116" rx="6" fill="#faf9f6"/>
+        <rect x="364" y="68" width="232" height="116" rx="6" fill="rgba(23,107,117,0.08)" stroke="#176b75" stroke-width="1.5"/>
+        <rect x="372" y="76" width="52" height="14" rx="2" fill="transparent" stroke="rgba(23,107,117,0.55)" stroke-width="0.8"/>
+        <text x="398" y="86" fill="#176b75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <text x="480" y="114" fill="#202a30" font-size="14" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">本地引擎与 BM25 检索</text>
+        <text x="480" y="136" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Intl.Segmenter · mtime Cache</text>
+        <text x="480" y="152" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Asia/Shanghai · fastRead</text>
+        <text x="480" y="168" fill="#176b75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Daily/Weekly Distillation</text>
+
+        <!-- Node 5: Native Claudian Bridge -->
+        <rect x="364" y="224" width="232" height="100" rx="6" fill="#faf9f6"/>
+        <rect x="364" y="224" width="232" height="100" rx="6" fill="#ffffff" stroke="#176b75" stroke-width="1.1"/>
+        <rect x="372" y="232" width="56" height="14" rx="2" fill="transparent" stroke="rgba(23,107,117,0.45)" stroke-width="0.8"/>
+        <text x="400" y="242" fill="#176b75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BRIDGE</text>
+        <text x="480" y="268" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">Claudian 双向联动桥</text>
+        <text x="480" y="288" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PDF Quote Chip · Click-to-Read</text>
+        <text x="480" y="304" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Native Agent · MCP &amp; Web Search</text>
+
+        <!-- Node 6: Local Markdown Vault -->
+        <rect x="688" y="64" width="228" height="84" rx="6" fill="#faf9f6"/>
+        <rect x="688" y="64" width="228" height="84" rx="6" fill="#f3f3ef" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="696" y="72" width="52" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="722" y="82" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STORE</text>
+        <text x="802" y="106" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">本地 Markdown 知识库</text>
+        <text x="802" y="126" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">wiki/ · projects/ · raw/ (RO)</text>
+
+        <!-- Node 7: Local Encrypted Credentials -->
+        <rect x="688" y="168" width="228" height="68" rx="6" fill="#faf9f6"/>
+        <rect x="688" y="168" width="228" height="68" rx="6" fill="#f3f3ef" stroke="#c8d2ce" stroke-width="1"/>
+        <rect x="696" y="176" width="52" height="14" rx="2" fill="transparent" stroke="rgba(89,101,107,0.4)" stroke-width="0.8"/>
+        <text x="722" y="186" fill="#59656b" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">VAULT</text>
+        <text x="802" y="208" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">本机加密凭据与版本备份</text>
+        <text x="802" y="226" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Electron safeStorage · Revisions</text>
+
+        <!-- Node 8: Optional External Services -->
+        <rect x="688" y="256" width="228" height="80" rx="6" fill="#faf9f6"/>
+        <rect x="688" y="256" width="228" height="80" rx="6" fill="#ffffff" stroke="#2b5b84" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="696" y="264" width="60" height="14" rx="2" fill="transparent" stroke="rgba(43,91,132,0.45)" stroke-width="0.8"/>
+        <text x="726" y="274" fill="#2b5b84" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXTERNAL</text>
+        <text x="802" y="298" fill="#202a30" font-size="13" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">按需外部服务与工具链</text>
+        <text x="802" y="318" fill="#59656b" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">MiniMax · arXiv · PDF2zh · SSH</text>
+
+        <!-- Z-ORDER 4: HORIZONTAL LEGEND STRIP AT BOTTOM -->
+        <line x1="24" y1="384" x2="936" y2="384" stroke="rgba(32,42,48,0.12)" stroke-width="0.9"/>
+        <text x="24" y="408" fill="#59656b" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="108" y="398" width="14" height="12" rx="3" fill="rgba(23,107,117,0.10)" stroke="#176b75" stroke-width="1.4"/>
+        <text x="128" y="408" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">核心引擎（纯本地）</text>
+
+        <line x1="280" y1="404" x2="312" y2="404" stroke="#176b75" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="320" y="408" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">高频核心数据流</text>
+
+        <line x1="456" y1="404" x2="488" y2="404" stroke="#176b75" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+        <text x="496" y="408" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">回跳与异步联动</text>
+
+        <line x1="632" y1="404" x2="664" y2="404" stroke="#2b5b84" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <text x="672" y="408" fill="#202a30" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">按需外呼（不自动上传私人笔记）</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
